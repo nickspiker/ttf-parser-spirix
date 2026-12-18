@@ -1,3 +1,31 @@
+## ttf-parser-spirix
+
+A fork of [ttf-parser](https://github.com/harfbuzz/ttf-parser) 0.25.1 with every IEEE-754 float replaced by a [Spirix](https://github.com/nickspiker/spirix) Scalar, so a font parses to the same bits on every platform. It is the font parser behind [fontdue-spirix](https://github.com/nickspiker/fontdue-spirix). The crate is published as `ttf-parser-spirix`; its library name is still `ttf_parser`.
+
+### What this fork changed
+
+- **Floats are Spirix Scalars** in the parser, the outline builder, and the CFF, COLR, glyf and variation tables. Spirix is the crate's one dependency; upstream has none.
+- **`no-std-float` and `core_maths` are gone.** Spirix needs neither the standard library nor a float library.
+
+### What this fork removed
+
+Parts of upstream that the port does not use, taken out so they do not sit here unported and untested:
+
+- **The C API** (`c-api/`) and the `meson.build` that built it.
+- **The benchmarks** (`benches/`).
+- **The testing tools** (`testing-tools/`): the fuzz targets, with the Python script that prepared their corpus, and the Qt font viewer, which was built on the C API. This repository holds no Python.
+- **Upstream's CI workflow**, which built the above.
+
+All of it is in upstream, and on this fork's `main` branch, which follows upstream unchanged.
+
+### What is not ported
+
+The tests (`tests/`) and examples (`examples/`) are upstream's and still expect `f32`; their dev-dependencies are out of the manifest and they do not compile. The library builds and is exercised thru fontdue-spirix.
+
+The rest of this file is upstream's README. Where it speaks of a C API, of zero dependencies or of benchmarks in this tree, the lists above are what holds here.
+
+---
+
 ## ttf-parser
 ![Build Status](https://github.com/harfbuzz/ttf-parser/workflows/Rust/badge.svg)
 [![Crates.io](https://img.shields.io/crates/v/ttf-parser.svg)](https://crates.io/crates/ttf-parser)
@@ -22,7 +50,7 @@ Can be used as a Rust or C library.
 - Zero unsafe.
 - Zero dependencies.
 - `no_std`/WASM compatible.
-- A basic [C API](./c-api).
+- A basic [C API](https://github.com/harfbuzz/ttf-parser/tree/main/c-api) (upstream only).
 - Fast.
 - Stateless. All parsing methods are immutable.
 - Simple and maintainable code (no magic numbers).
@@ -126,7 +154,7 @@ and [Compact Font Format](http://wwwimages.adobe.com/content/dam/Adobe/en/devnet
 The first one is fairly simple which makes it faster to process.
 The second one is basically a tiny language with a stack-based VM, which makes it way harder to process.
 
-The [benchmark](./benches/outline/) tests how long it takes to outline all glyphs in a font.
+The [benchmark](https://github.com/harfbuzz/ttf-parser/tree/main/benches/outline) tests how long it takes to outline all glyphs in a font.
 
 x86 (AMD 3700X)
 

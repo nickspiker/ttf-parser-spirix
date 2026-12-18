@@ -9,6 +9,10 @@ use crate::GlyphId;
 use crate::var_store::ItemVariationStore;
 #[cfg(feature = "variable-fonts")]
 use crate::NormalizedCoordinate;
+#[cfg(feature = "variable-fonts")]
+use spirix::ScalarF4E4;
+#[cfg(feature = "variable-fonts")]
+type Float = ScalarF4E4;
 
 /// A [glyph class](https://docs.microsoft.com/en-us/typography/opentype/spec/gdef#glyph-class-definition-table).
 #[allow(missing_docs)]
@@ -160,7 +164,7 @@ impl<'a> Table<'a> {
         outer_index: u16,
         inner_index: u16,
         coordinates: &[NormalizedCoordinate],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         self.variation_store
             .and_then(|store| store.parse_delta(outer_index, inner_index, coordinates))
     }

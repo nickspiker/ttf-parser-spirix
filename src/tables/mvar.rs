@@ -4,6 +4,8 @@
 use crate::parser::{FromData, LazyArray16, Offset, Offset16, Stream};
 use crate::var_store::ItemVariationStore;
 use crate::{NormalizedCoordinate, Tag};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 #[derive(Clone, Copy)]
 struct ValueRecord {
@@ -67,7 +69,7 @@ impl<'a> Table<'a> {
     }
 
     /// Returns a metric offset by tag.
-    pub fn metric_offset(&self, tag: Tag, coordinates: &[NormalizedCoordinate]) -> Option<f32> {
+    pub fn metric_offset(&self, tag: Tag, coordinates: &[NormalizedCoordinate]) -> Option<Float> {
         let (_, record) = self.records.binary_search_by(|r| r.value_tag.cmp(&tag))?;
         self.variation_store.parse_delta(
             record.delta_set_outer_index,

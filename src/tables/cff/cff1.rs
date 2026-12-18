@@ -21,6 +21,8 @@ use super::std_names::STANDARD_NAMES;
 use super::{calc_subroutine_bias, conv_subroutine_index, Builder, CFFError, IsEven, StringId};
 use crate::parser::{LazyArray16, NumFrom, Stream, TryNumFrom};
 use crate::{DummyOutline, GlyphId, OutlineBuilder, Rect, RectF};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 // Limits according to the Adobe Technical Note #5176, chapter 4 DICT Data.
 const MAX_OPERANDS_LEN: usize = 48;
@@ -104,14 +106,25 @@ pub(crate) enum FontKind<'a> {
     CID(CIDMetadata<'a>),
 }
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct SIDMetadata<'a> {
     local_subrs: Index<'a>,
     /// Can be zero.
-    default_width: f32,
+    default_width: Float,
     /// Can be zero.
-    nominal_width: f32,
+    nominal_width: Float,
     encoding: Encoding<'a>,
+}
+
+impl<'a> Default for SIDMetadata<'a> {
+    fn default() -> Self {
+        SIDMetadata {
+            local_subrs: Index::default(),
+            default_width: Float::ZERO,
+            nominal_width: Float::ZERO,
+            encoding: Encoding::default(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -124,23 +137,23 @@ pub(crate) struct CIDMetadata<'a> {
 #[allow(missing_docs)]
 #[derive(Clone, Copy, Debug)]
 pub struct Matrix {
-    pub sx: f32,
-    pub ky: f32,
-    pub kx: f32,
-    pub sy: f32,
-    pub tx: f32,
-    pub ty: f32,
+    pub sx: Float,
+    pub ky: Float,
+    pub kx: Float,
+    pub sy: Float,
+    pub tx: Float,
+    pub ty: Float,
 }
 
 impl Default for Matrix {
     fn default() -> Self {
         Self {
-            sx: 0.001,
-            ky: 0.0,
-            kx: 0.0,
-            sy: 0.001,
-            tx: 0.0,
-            ty: 0.0,
+            sx: Float::from(1i32) / Float::from(1000i32),
+            ky: Float::ZERO,
+            kx: Float::ZERO,
+            sy: Float::from(1i32) / Float::from(1000i32),
+            tx: Float::ZERO,
+            ty: Float::ZERO,
         }
     }
 }
@@ -165,7 +178,7 @@ fn parse_top_dict(s: &mut Stream) -> Option<TopDict> {
     // The Top DICT INDEX should have only one dictionary.
     let data = index.get(0)?;
 
-    let mut operands_buffer = [0.0; MAX_OPERANDS_LEN];
+    let mut operands_buffer = [Float::ZERO; MAX_OPERANDS_LEN];
     let mut dict_parser = DictionaryParser::new(data, &mut operands_buffer);
     while let Some(operator) = dict_parser.parse_next() {
         match operator.get() {
@@ -186,12 +199,12 @@ fn parse_top_dict(s: &mut Stream) -> Option<TopDict> {
                 let operands = dict_parser.operands();
                 if operands.len() == 6 {
                     top_dict.matrix = Matrix {
-                        sx: operands[0] as f32,
-                        ky: operands[1] as f32,
-                        kx: operands[2] as f32,
-                        sy: operands[3] as f32,
-                        tx: operands[4] as f32,
-                        ty: operands[5] as f32,
+                        sx: operands[0],
+                        ky: operands[1],
+                        kx: operands[2],
+                        sy: operands[3],
+                        tx: operands[4],
+                        ty: operands[5],
                     };
                 }
             }
@@ -283,21 +296,21 @@ mod tests {
 #[derive(Default, Debug)]
 struct PrivateDict {
     local_subroutines_offset: Option<usize>,
-    default_width: Option<f32>,
-    nominal_width: Option<f32>,
+    default_width: Option<Float>,
+    nominal_width: Option<Float>,
 }
 
 fn parse_private_dict(data: &[u8]) -> PrivateDict {
     let mut dict = PrivateDict::default();
-    let mut operands_buffer = [0.0; MAX_OPERANDS_LEN];
+    let mut operands_buffer = [Float::ZERO; MAX_OPERANDS_LEN];
     let mut dict_parser = DictionaryParser::new(data, &mut operands_buffer);
     while let Some(operator) = dict_parser.parse_next() {
         if operator.get() == private_dict_operator::LOCAL_SUBROUTINES_OFFSET {
             dict.local_subroutines_offset = dict_parser.parse_offset();
         } else if operator.get() == private_dict_operator::DEFAULT_WIDTH {
-            dict.default_width = dict_parser.parse_number().map(|n| n as f32);
+            dict.default_width = dict_parser.parse_number();
         } else if operator.get() == private_dict_operator::NOMINAL_WIDTH {
-            dict.nominal_width = dict_parser.parse_number().map(|n| n as f32);
+            dict.nominal_width = dict_parser.parse_number();
         }
     }
 
@@ -305,7 +318,7 @@ fn parse_private_dict(data: &[u8]) -> PrivateDict {
 }
 
 fn parse_font_dict(data: &[u8]) -> Option<Range<usize>> {
-    let mut operands_buffer = [0.0; MAX_OPERANDS_LEN];
+    let mut operands_buffer = [Float::ZERO; MAX_OPERANDS_LEN];
     let mut dict_parser = DictionaryParser::new(data, &mut operands_buffer);
     while let Some(operator) = dict_parser.parse_next() {
         if operator.get() == top_dict_operator::PRIVATE_DICT_SIZE_AND_OFFSET {
@@ -344,7 +357,7 @@ fn parse_cid_local_subrs<'a>(
 
 struct CharStringParserContext<'a> {
     metadata: &'a Table<'a>,
-    width: Option<f32>,
+    width: Option<Float>,
     stems_len: u32,
     has_endchar: bool,
     has_seac: bool,
@@ -358,7 +371,7 @@ fn parse_char_string(
     glyph_id: GlyphId,
     width_only: bool,
     builder: &mut dyn OutlineBuilder,
-) -> Result<(Rect, Option<f32>), CFFError> {
+) -> Result<(Rect, Option<Float>), CFFError> {
     let local_subrs = match metadata.kind {
         FontKind::SID(ref sid) => Some(sid.local_subrs),
         FontKind::CID(_) => None, // Will be resolved on request.
@@ -380,15 +393,15 @@ fn parse_char_string(
     };
 
     let stack = ArgumentsStack {
-        data: &mut [0.0; MAX_ARGUMENTS_STACK_LEN], // 192B
+        data: &mut [Float::ZERO; MAX_ARGUMENTS_STACK_LEN], // 192B
         len: 0,
         max_len: MAX_ARGUMENTS_STACK_LEN,
     };
     let mut parser = CharStringParser {
         stack,
         builder: &mut inner_builder,
-        x: 0.0,
-        y: 0.0,
+        x: Float::ZERO,
+        y: Float::ZERO,
         has_move_to: false,
         is_first_move_to: true,
         width_only,
@@ -631,7 +644,7 @@ fn _parse_char_string(
             }
             operator::SHORT_INT => {
                 let n = s.read::<i16>().ok_or(CFFError::ReadOutOfBounds)?;
-                p.stack.push(f32::from(n))?;
+                p.stack.push(Float::from(n))?;
             }
             operator::CALL_GLOBAL_SUBROUTINE => {
                 if p.stack.is_empty() {
@@ -689,7 +702,7 @@ fn _parse_char_string(
     Ok(())
 }
 
-fn seac_code_to_glyph_id(charset: &Charset, n: f32) -> Option<GlyphId> {
+fn seac_code_to_glyph_id(charset: &Charset, n: Float) -> Option<GlyphId> {
     let code = u8::try_num_from(n)?;
 
     let sid = STANDARD_ENCODING[usize::from(code)];
@@ -780,8 +793,8 @@ fn parse_sid_metadata<'a>(
         return Some(FontKind::SID(metadata));
     };
 
-    metadata.default_width = private_dict.default_width.unwrap_or(0.0);
-    metadata.nominal_width = private_dict.nominal_width.unwrap_or(0.0);
+    metadata.default_width = private_dict.default_width.unwrap_or(Float::ZERO);
+    metadata.nominal_width = private_dict.nominal_width.unwrap_or(Float::ZERO);
 
     if let (Some(private_dict_range), Some(subroutines_offset)) = (
         top_dict.private_dict_range,
@@ -994,7 +1007,7 @@ impl<'a> Table<'a> {
                 let width = width
                     .map(|w| sid.nominal_width + w)
                     .unwrap_or(sid.default_width);
-                u16::try_from(width as i32).ok()
+                u16::try_from(width.to_i32()).ok()
             }
             FontKind::CID(_) => None,
         }

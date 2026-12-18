@@ -11,6 +11,9 @@ use core::cmp;
 use core::convert::TryFrom;
 use core::num::NonZeroU16;
 
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
+
 use crate::parser::{LazyArray16, Offset, Offset16, Offset32, Stream, F2DOT14};
 use crate::{glyf, PhantomPoints, PointF};
 use crate::{GlyphId, NormalizedCoordinate, OutlineBuilder, Rect, RectF, Transform};
@@ -28,12 +31,18 @@ enum GlyphVariationDataOffsets<'a> {
     Long(LazyArray16<'a, Offset32>),
 }
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct PointAndDelta {
     x: i16,
     y: i16,
-    x_delta: f32,
-    y_delta: f32,
+    x_delta: Float,
+    y_delta: Float,
+}
+
+impl Default for PointAndDelta {
+    fn default() -> Self {
+        PointAndDelta { x: 0, y: 0, x_delta: Float::ZERO, y_delta: Float::ZERO }
+    }
 }
 
 // This structure will be used by the `VariationTuples` stack buffer,
@@ -180,8 +189,8 @@ impl<'a> VariationTuples<'a> {
         points: glyf::GlyphPointsIter,
         point: glyf::GlyphPoint,
     ) -> Option<PointF> {
-        let mut x = f32::from(point.x);
-        let mut y = f32::from(point.y);
+        let mut x = Float::from(point.x);
+        let mut y = Float::from(point.y);
 
         for tuple in self.as_mut_slice() {
             if let Some(ref mut set_points) = tuple.set_points {
@@ -239,8 +248,8 @@ impl<'a> VariationTuples<'a> {
     // since we use it only for component points and not a contour.
     // And since there are no contour and no points, `infer_deltas()` will do nothing.
     fn apply_null(&mut self) -> Option<PointF> {
-        let mut x = 0.0;
-        let mut y = 0.0;
+        let mut x = Float::ZERO;
+        let mut y = Float::ZERO;
 
         for tuple in self.as_mut_slice() {
             if let Some(ref mut set_points) = tuple.set_points {
@@ -262,11 +271,17 @@ impl<'a> VariationTuples<'a> {
     }
 }
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct TupleVariationHeaderData {
-    scalar: f32,
+    scalar: Float,
     has_private_point_numbers: bool,
     serialized_data_len: u16,
+}
+
+impl Default for TupleVariationHeaderData {
+    fn default() -> Self {
+        TupleVariationHeaderData { scalar: Float::ZERO, has_private_point_numbers: false, serialized_data_len: 0 }
+    }
 }
 
 // https://docs.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats#tuplevariationheader
@@ -285,7 +300,7 @@ fn parse_variation_tuples<'a>(
     // `TupleVariationHeader` has a variable size, so we cannot use a `LazyArray`.
     for _ in 0..count {
         let header = parse_tuple_variation_header(coordinates, shared_tuple_records, &mut main_s)?;
-        if !(header.scalar > 0.0) {
+        if !(header.scalar > Float::ZERO) {
             // Serialized data for headers with non-positive scalar should be skipped.
             serialized_s.advance(usize::from(header.serialized_data_len));
             continue;
@@ -376,14 +391,14 @@ fn parse_tuple_variation_header(
     };
 
     let mut header = TupleVariationHeaderData {
-        scalar: 0.0,
+        scalar: Float::ZERO,
         has_private_point_numbers,
         serialized_data_len: serialized_data_size,
     };
 
     // Calculate the scalar value according to the pseudo-code described at:
     // https://docs.microsoft.com/en-us/typography/opentype/spec/otvaroverview#algorithm-for-interpolation-of-instance-values
-    let mut scalar = 1.0;
+    let mut scalar = Float::ONE;
     for i in 0..axis_count {
         let v = coordinates[usize::from(i)].get();
         let peak = peak_tuple.get(i)?.0;
@@ -404,11 +419,11 @@ fn parse_tuple_variation_header(
 
             if v < peak {
                 if peak != start {
-                    scalar *= f32::from(v - start) / f32::from(peak - start);
+                    scalar *= Float::from(v - start) / Float::from(peak - start);
                 }
             } else {
                 if peak != end {
-                    scalar *= f32::from(end - v) / f32::from(end - peak);
+                    scalar *= Float::from(end - v) / Float::from(end - peak);
                 }
             }
         } else if v == 0 || v < cmp::min(0, peak) || v > cmp::max(0, peak) {
@@ -416,7 +431,7 @@ fn parse_tuple_variation_header(
             // region and its associated deltas are not applicable.'
             return Some(header);
         } else {
-            scalar *= f32::from(v) / f32::from(peak);
+            scalar *= Float::from(v) / Float::from(peak);
         }
     }
 
@@ -426,6 +441,9 @@ fn parse_tuple_variation_header(
 
 // https://docs.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats#packed-point-numbers
 mod packed_points {
+    use spirix::ScalarF4E4;
+    #[allow(unused)]
+    type Float = ScalarF4E4;
     use crate::parser::{FromData, Stream};
 
     struct Control(u8);
@@ -896,6 +914,8 @@ use packed_points::*;
 
 // https://docs.microsoft.com/en-us/typography/opentype/spec/otvarcommonformats#packed-deltas
 mod packed_deltas {
+    use spirix::ScalarF4E4;
+    type Float = ScalarF4E4;
     use crate::parser::Stream;
 
     struct Control(u8);
@@ -947,7 +967,7 @@ mod packed_deltas {
     }
 
     impl RunState {
-        fn next(&mut self, data: &[u8], scalar: f32) -> Option<f32> {
+        fn next(&mut self, data: &[u8], scalar: Float) -> Option<Float> {
             if self.state == State::Control {
                 if usize::from(self.data_offset) == data.len() {
                     return None;
@@ -970,12 +990,12 @@ mod packed_deltas {
                 let mut s = Stream::new_at(data, usize::from(self.data_offset))?;
                 let delta = if self.state == State::LongDelta {
                     self.data_offset += 2;
-                    f32::from(s.read::<i16>()?) * scalar
+                    Float::from(s.read::<i16>()?) * scalar
                 } else if self.state == State::ZeroDelta {
-                    0.0
+                    Float::ZERO
                 } else {
                     self.data_offset += 1;
-                    f32::from(s.read::<i8>()?) * scalar
+                    Float::from(s.read::<i8>()?) * scalar
                 };
 
                 self.run_deltas_left -= 1;
@@ -991,7 +1011,7 @@ mod packed_deltas {
     // This structure will be used by the `VariationTuples` stack buffer,
     // so it has to be as small as possible.
     // Therefore we cannot use `Stream` and other abstractions.
-    #[derive(Clone, Copy, Default)]
+    #[derive(Clone, Copy)]
     pub struct PackedDeltasIter<'a> {
         data: &'a [u8],
         x_run: RunState,
@@ -1002,12 +1022,24 @@ mod packed_deltas {
         /// Required only by restart()
         total_count: u16,
 
-        scalar: f32,
+        scalar: Float,
+    }
+
+    impl<'a> Default for PackedDeltasIter<'a> {
+        fn default() -> Self {
+            PackedDeltasIter {
+                data: &[],
+                x_run: RunState::default(),
+                y_run: RunState::default(),
+                total_count: 0,
+                scalar: Float::ZERO,
+            }
+        }
     }
 
     impl<'a> PackedDeltasIter<'a> {
         /// `count` indicates a number of delta pairs.
-        pub fn new(scalar: f32, count: u16, data: &'a [u8]) -> Self {
+        pub fn new(scalar: Float, count: u16, data: &'a [u8]) -> Self {
             debug_assert!(core::mem::size_of::<PackedDeltasIter>() <= 32);
 
             let mut iter = PackedDeltasIter {
@@ -1038,7 +1070,7 @@ mod packed_deltas {
         }
 
         #[inline]
-        pub fn next(&mut self) -> Option<(f32, f32)> {
+        pub fn next(&mut self) -> Option<(Float, Float)> {
             let x = self.x_run.next(self.data, self.scalar)?;
             let y = self.y_run.next(self.data, self.scalar)?;
             Some((x, y))
@@ -1071,7 +1103,7 @@ mod packed_deltas {
 
         #[test]
         fn empty() {
-            let mut iter = PackedDeltasIter::new(1.0, 1, &[]);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &[]);
             assert!(iter.next().is_none());
         }
 
@@ -1087,7 +1119,7 @@ mod packed_deltas {
                 3,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert_eq!(iter.next().unwrap(), (2.0, 3.0));
             assert!(iter.next().is_none());
         }
@@ -1106,7 +1138,7 @@ mod packed_deltas {
                 5,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 2, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 2, &data);
             // Remember that X deltas are defined first.
             assert_eq!(iter.next().unwrap(), (2.0, 4.0));
             assert_eq!(iter.next().unwrap(), (3.0, 5.0));
@@ -1127,7 +1159,7 @@ mod packed_deltas {
                 3,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert_eq!(iter.next().unwrap(), (2.0, 3.0));
             assert!(iter.next().is_none());
         }
@@ -1140,9 +1172,9 @@ mod packed_deltas {
                 run_count: 4,
             })];
 
-            let mut iter = PackedDeltasIter::new(1.0, 2, &data);
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
+            let mut iter = PackedDeltasIter::new(Float::ONE, 2, &data);
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
             assert!(iter.next().is_none());
         }
 
@@ -1156,9 +1188,9 @@ mod packed_deltas {
                 run_count: 4,
             })];
 
-            let mut iter = PackedDeltasIter::new(1.0, 2, &data);
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
+            let mut iter = PackedDeltasIter::new(Float::ONE, 2, &data);
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
             assert!(iter.next().is_none());
         }
 
@@ -1182,16 +1214,16 @@ mod packed_deltas {
                 }),
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 6, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 6, &data);
             // First run.
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
             // Second run.
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
             // Third run.
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
             assert!(iter.next().is_none());
         }
 
@@ -1212,9 +1244,9 @@ mod packed_deltas {
                 3,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 2, &data);
-            assert_eq!(iter.next().unwrap(), (0.0, 2.0));
-            assert_eq!(iter.next().unwrap(), (0.0, 3.0));
+            let mut iter = PackedDeltasIter::new(Float::ONE, 2, &data);
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::from(2)));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::from(3)));
             assert!(iter.next().is_none());
         }
 
@@ -1226,7 +1258,7 @@ mod packed_deltas {
                 run_count: 2,
             })];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1243,7 +1275,7 @@ mod packed_deltas {
                 1,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1255,7 +1287,7 @@ mod packed_deltas {
                 run_count: 2,
             })];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1272,7 +1304,7 @@ mod packed_deltas {
                 1,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1290,7 +1322,7 @@ mod packed_deltas {
                 1,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1309,7 +1341,7 @@ mod packed_deltas {
                 0,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1325,7 +1357,7 @@ mod packed_deltas {
                 3,
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 1, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 1, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1342,7 +1374,7 @@ mod packed_deltas {
             ];
 
             // We have only one pair, not 10.
-            let mut iter = PackedDeltasIter::new(1.0, 10, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 10, &data);
             assert!(iter.next().is_none());
         }
 
@@ -1366,7 +1398,7 @@ mod packed_deltas {
             // We don't actually check this, since it will be very expensive.
             // And it should not happen in a well-formed font anyway.
             // So as long as it doesn't panic - we are fine.
-            let mut iter = PackedDeltasIter::new(1.0, 4, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 4, &data);
             assert_eq!(iter.next().unwrap(), (2.0, 7.0));
             assert!(iter.next().is_none());
         }
@@ -1398,10 +1430,10 @@ mod packed_deltas {
                 }),
             ];
 
-            let mut iter = PackedDeltasIter::new(1.0, 3, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 3, &data);
             assert_eq!(iter.next().unwrap(), (2.0, 5.0));
             assert_eq!(iter.next().unwrap(), (3.0, 6.0));
-            assert_eq!(iter.next().unwrap(), (4.0, 0.0));
+            assert_eq!(iter.next().unwrap(), (Float::from(4), Float::ZERO));
             assert!(iter.next().is_none());
         }
 
@@ -1417,17 +1449,17 @@ mod packed_deltas {
                 3,
             ];
 
-            let mut iter = PackedDeltasIter::new(0.5, 1, &data);
-            assert_eq!(iter.next().unwrap(), (1.0, 1.5));
+            let mut iter = PackedDeltasIter::new(Float::from(1) / Float::from(2), 1, &data);
+            assert_eq!(iter.next().unwrap(), (Float::ONE, Float::from(3) / Float::from(2)));
             assert!(iter.next().is_none());
         }
 
         #[test]
         fn runs_overflow() {
             let data = vec![0xFF; 0xFFFF];
-            let mut iter = PackedDeltasIter::new(1.0, 0xFFFF, &data);
+            let mut iter = PackedDeltasIter::new(Float::ONE, 0xFFFF, &data);
             // As long as it doesn't panic - we are fine.
-            assert_eq!(iter.next().unwrap(), (0.0, 0.0));
+            assert_eq!(iter.next().unwrap(), (Float::ZERO, Float::ZERO));
         }
     }
 }
@@ -1462,7 +1494,7 @@ fn infer_deltas(
     // A points iterator that starts from the first point in the glyph.
     all_points: glyf::GlyphPointsIter,
     curr_point: glyf::GlyphPoint,
-) -> (f32, f32) {
+) -> (Float, Float) {
     let mut current_contour = points.current_contour();
     if curr_point.last_point && current_contour != 0 {
         // When we parsed the last point of a contour,
@@ -1498,7 +1530,7 @@ fn infer_deltas(
         // If there is no last point, there are no deltas.
         match last_point {
             Some(p) => p,
-            None => return (0.0, 0.0),
+            None => return (Float::ZERO, Float::ZERO),
         }
     };
 
@@ -1553,7 +1585,7 @@ fn infer_deltas(
             }
 
             if is_set {
-                let (x_delta, y_delta) = deltas.next().unwrap_or((0.0, 0.0));
+                let (x_delta, y_delta) = deltas.next().unwrap_or((Float::ZERO, Float::ZERO));
                 next_point = Some(PointAndDelta {
                     x: point.x,
                     y: point.y,
@@ -1573,7 +1605,7 @@ fn infer_deltas(
     // If there is no next point, there are no deltas.
     let next_point = match next_point {
         Some(p) => p,
-        None => return (0.0, 0.0),
+        None => return (Float::ZERO, Float::ZERO),
     };
 
     let dx = infer_delta(
@@ -1599,14 +1631,14 @@ fn infer_delta(
     prev_point: i16,
     target_point: i16,
     next_point: i16,
-    prev_delta: f32,
-    next_delta: f32,
-) -> f32 {
+    prev_delta: Float,
+    next_delta: Float,
+) -> Float {
     if prev_point == next_point {
         if prev_delta == next_delta {
             prev_delta
         } else {
-            0.0
+            Float::ZERO
         }
     } else if target_point <= prev_point.min(next_point) {
         if prev_point < next_point {
@@ -1628,11 +1660,11 @@ fn infer_delta(
         let target_sub = target_point.checked_sub(prev_point);
         let next_sub = next_point.checked_sub(prev_point);
         let d = if let (Some(target_sub), Some(next_sub)) = (target_sub, next_sub) {
-            f32::from(target_sub) / f32::from(next_sub)
+            Float::from(target_sub) / Float::from(next_sub)
         } else {
-            return 0.0;
+            return Float::ZERO;
         };
-        (1.0 - d) * prev_delta + d * next_delta
+        (Float::ONE - d) * prev_delta + d * next_delta
     }
 }
 

@@ -3,7 +3,10 @@
 
 use core::num::NonZeroU16;
 
-use crate::parser::{f32_bound, Fixed, FromData, LazyArray16, Offset, Offset16, Stream};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
+
+use crate::parser::{Fixed, FromData, LazyArray16, Offset, Offset16, Stream};
 use crate::{NormalizedCoordinate, Tag};
 
 /// A [variation axis](https://docs.microsoft.com/en-us/typography/opentype/spec/fvar#variationaxisrecord).
@@ -12,9 +15,9 @@ use crate::{NormalizedCoordinate, Tag};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct VariationAxis {
     pub tag: Tag,
-    pub min_value: f32,
-    pub def_value: f32,
-    pub max_value: f32,
+    pub min_value: Float,
+    pub def_value: Float,
+    pub max_value: Float,
     /// An axis name in the `name` table.
     pub name_id: u16,
     pub hidden: bool,
@@ -45,13 +48,13 @@ impl FromData for VariationAxis {
 
 impl VariationAxis {
     /// Returns a normalized variation coordinate for this axis.
-    pub(crate) fn normalized_value(&self, mut v: f32) -> NormalizedCoordinate {
+    pub(crate) fn normalized_value(&self, mut v: Float) -> NormalizedCoordinate {
         // Based on
         // https://docs.microsoft.com/en-us/typography/opentype/spec/avar#overview
 
-        v = f32_bound(self.min_value, v, self.max_value);
+        v = v.clamp(self.min_value, self.max_value);
         if v == self.def_value {
-            v = 0.0;
+            v = Float::ZERO;
         } else if v < self.def_value {
             v = (v - self.def_value) / (self.def_value - self.min_value);
         } else {

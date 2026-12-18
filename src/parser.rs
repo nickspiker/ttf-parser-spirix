@@ -5,6 +5,8 @@
 
 use core::convert::{TryFrom, TryInto};
 use core::ops::Range;
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 /// A trait for parsing raw binary data of fixed size.
 ///
@@ -122,16 +124,16 @@ impl FromData for U24 {
 pub struct F2DOT14(pub i16);
 
 impl F2DOT14 {
-    /// Converts i16 to f32.
+    /// Converts to Spirix scalar (divides by 16384).
     #[inline]
-    pub fn to_f32(self) -> f32 {
-        f32::from(self.0) / 16384.0
+    pub fn to_float(self) -> Float {
+        Float::from(self.0) / Float::from(16384)
     }
 
     #[cfg(feature = "variable-fonts")]
     #[inline]
-    pub fn apply_float_delta(&self, delta: f32) -> f32 {
-        self.to_f32() + (delta as f64 * (1.0 / 16384.0)) as f32
+    pub fn apply_float_delta(&self, delta: Float) -> Float {
+        self.to_float() + delta / Float::from(16384)
     }
 }
 
@@ -146,23 +148,22 @@ impl FromData for F2DOT14 {
 
 /// A 32-bit signed fixed-point number (16.16).
 #[derive(Clone, Copy, Debug)]
-pub struct Fixed(pub f32);
+pub struct Fixed(pub Float);
 
 impl FromData for Fixed {
     const SIZE: usize = 4;
 
     #[inline]
     fn parse(data: &[u8]) -> Option<Self> {
-        // TODO: is it safe to cast?
-        i32::parse(data).map(|n| Fixed(n as f32 / 65536.0))
+        i32::parse(data).map(|n| Fixed(Float::from(n) / Float::from(65536)))
     }
 }
 
 impl Fixed {
     #[cfg(feature = "variable-fonts")]
     #[inline]
-    pub(crate) fn apply_float_delta(&self, delta: f32) -> f32 {
-        self.0 + (delta as f64 * (1.0 / 65536.0)) as f32
+    pub(crate) fn apply_float_delta(&self, delta: Float) -> Float {
+        self.0 + delta / Float::from(65536)
     }
 }
 
@@ -206,47 +207,31 @@ pub trait TryNumFrom<T>: Sized {
     fn try_num_from(_: T) -> Option<Self>;
 }
 
-impl TryNumFrom<f32> for u8 {
+impl TryNumFrom<Float> for u8 {
     #[inline]
-    fn try_num_from(v: f32) -> Option<Self> {
-        i32::try_num_from(v).and_then(|v| u8::try_from(v).ok())
+    fn try_num_from(v: Float) -> Option<Self> {
+        u8::try_from(v.to_i32()).ok()
     }
 }
 
-impl TryNumFrom<f32> for i16 {
+impl TryNumFrom<Float> for i16 {
     #[inline]
-    fn try_num_from(v: f32) -> Option<Self> {
-        i32::try_num_from(v).and_then(|v| i16::try_from(v).ok())
+    fn try_num_from(v: Float) -> Option<Self> {
+        i16::try_from(v.to_i32()).ok()
     }
 }
 
-impl TryNumFrom<f32> for u16 {
+impl TryNumFrom<Float> for u16 {
     #[inline]
-    fn try_num_from(v: f32) -> Option<Self> {
-        i32::try_num_from(v).and_then(|v| u16::try_from(v).ok())
+    fn try_num_from(v: Float) -> Option<Self> {
+        u16::try_from(v.to_i32()).ok()
     }
 }
 
-#[allow(clippy::manual_range_contains)]
-impl TryNumFrom<f32> for i32 {
+impl TryNumFrom<Float> for i32 {
     #[inline]
-    fn try_num_from(v: f32) -> Option<Self> {
-        // Based on https://github.com/rust-num/num-traits/blob/master/src/cast.rs
-
-        // Float as int truncates toward zero, so we want to allow values
-        // in the exclusive range `(MIN-1, MAX+1)`.
-
-        // We can't represent `MIN-1` exactly, but there's no fractional part
-        // at this magnitude, so we can just use a `MIN` inclusive boundary.
-        const MIN: f32 = i32::MIN as f32;
-        // We can't represent `MAX` exactly, but it will round up to exactly
-        // `MAX+1` (a power of two) when we cast it.
-        const MAX_P1: f32 = i32::MAX as f32;
-        if v >= MIN && v < MAX_P1 {
-            Some(v as i32)
-        } else {
-            None
-        }
+    fn try_num_from(v: Float) -> Option<Self> {
+        Some(v.to_i32())
     }
 }
 
@@ -910,17 +895,3 @@ pub fn i16_bound(min: i16, val: i16, max: i16) -> i16 {
     cmp::max(min, cmp::min(max, val))
 }
 
-#[inline]
-pub fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
-    debug_assert!(min.is_finite());
-    debug_assert!(val.is_finite());
-    debug_assert!(max.is_finite());
-
-    if val > max {
-        return max;
-    } else if val < min {
-        return min;
-    }
-
-    val
-}

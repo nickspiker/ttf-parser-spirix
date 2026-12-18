@@ -2,6 +2,8 @@ use core::convert::TryFrom;
 use core::ops::Range;
 
 use crate::Stream;
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 // Limits according to the Adobe Technical Note #5176, chapter 4 DICT Data.
 const TWO_BYTE_OPERATOR_MARK: u8 = 12;
@@ -26,18 +28,18 @@ pub struct DictionaryParser<'a> {
     operands_offset: usize,
     // Actual operands.
     //
-    // While CFF can contain only i32 and f32 values, we have to store operands as f64
-    // since f32 cannot represent the whole i32 range.
-    // Meaning we have a choice of storing operands as f64 or as enum of i32/f32.
-    // In both cases the type size would be 8 bytes, so it's easier to simply use f64.
-    operands: &'a mut [f64],
+    // While CFF can contain only i32 and Float values, we have to store operands as Float
+    // since Float cannot represent the whole i32 range.
+    // Meaning we have a choice of storing operands as Float or as enum of i32/Float.
+    // In both cases the type size would be 8 bytes, so it's easier to simply use Float.
+    operands: &'a mut [Float],
     // An amount of operands in the `operands` array.
     operands_len: u16,
 }
 
 impl<'a> DictionaryParser<'a> {
     #[inline]
-    pub fn new(data: &'a [u8], operands_buffer: &'a mut [f64]) -> Self {
+    pub fn new(data: &'a [u8], operands_buffer: &'a mut [Float]) -> Self {
         DictionaryParser {
             data,
             offset: 0,
@@ -107,12 +109,12 @@ impl<'a> DictionaryParser<'a> {
     }
 
     #[inline]
-    pub fn operands(&self) -> &[f64] {
+    pub fn operands(&self) -> &[Float] {
         &self.operands[..usize::from(self.operands_len)]
     }
 
     #[inline]
-    pub fn parse_number(&mut self) -> Option<f64> {
+    pub fn parse_number(&mut self) -> Option<Float> {
         self.parse_operands()?;
         self.operands().get(0).cloned()
     }
@@ -122,7 +124,7 @@ impl<'a> DictionaryParser<'a> {
         self.parse_operands()?;
         let operands = self.operands();
         if operands.len() == 1 {
-            usize::try_from(operands[0] as i32).ok()
+            usize::try_from(operands[0].to_i32()).ok()
         } else {
             None
         }
@@ -133,8 +135,8 @@ impl<'a> DictionaryParser<'a> {
         self.parse_operands()?;
         let operands = self.operands();
         if operands.len() == 2 {
-            let len = usize::try_from(operands[0] as i32).ok()?;
-            let start = usize::try_from(operands[1] as i32).ok()?;
+            let len = usize::try_from(operands[0].to_i32()).ok()?;
+            let start = usize::try_from(operands[1].to_i32()).ok()?;
             let end = start.checked_add(len)?;
             Some(start..end)
         } else {
@@ -156,36 +158,36 @@ pub fn is_dict_one_byte_op(b: u8) -> bool {
 }
 
 // Adobe Technical Note #5177, Table 3 Operand Encoding
-pub fn parse_number(b0: u8, s: &mut Stream) -> Option<f64> {
+pub fn parse_number(b0: u8, s: &mut Stream) -> Option<Float> {
     match b0 {
         28 => {
             let n = i32::from(s.read::<i16>()?);
-            Some(f64::from(n))
+            Some(Float::from(n))
         }
         29 => {
             let n = s.read::<i32>()?;
-            Some(f64::from(n))
+            Some(Float::from(n))
         }
         30 => parse_float(s),
         32..=246 => {
             let n = i32::from(b0) - 139;
-            Some(f64::from(n))
+            Some(Float::from(n))
         }
         247..=250 => {
             let b1 = i32::from(s.read::<u8>()?);
             let n = (i32::from(b0) - 247) * 256 + b1 + 108;
-            Some(f64::from(n))
+            Some(Float::from(n))
         }
         251..=254 => {
             let b1 = i32::from(s.read::<u8>()?);
             let n = -(i32::from(b0) - 251) * 256 - b1 - 108;
-            Some(f64::from(n))
+            Some(Float::from(n))
         }
         _ => None,
     }
 }
 
-fn parse_float(s: &mut Stream) -> Option<f64> {
+fn parse_float(s: &mut Stream) -> Option<Float> {
     let mut data = [0u8; FLOAT_STACK_LEN];
     let mut idx = 0;
 
@@ -208,7 +210,9 @@ fn parse_float(s: &mut Stream) -> Option<f64> {
     }
 
     let s = core::str::from_utf8(&data[..idx]).ok()?;
-    let n = s.parse().ok()?;
+    // Parse via f64 then convert to Float (ScalarF4E4 implements From<f64>)
+    let n_f64: f64 = s.parse().ok()?;
+    let n = Float::from(n_f64);
     Some(n)
 }
 
@@ -284,27 +288,27 @@ mod tests {
     fn parse_dict_number() {
         assert_eq!(
             parse_number(0xFA, &mut Stream::new(&[0x7C])).unwrap(),
-            1000.0
+            Float::from(1000i32)
         );
         assert_eq!(
             parse_number(0xFE, &mut Stream::new(&[0x7C])).unwrap(),
-            -1000.0
+            -Float::from(1000i32)
         );
         assert_eq!(
             parse_number(0x1C, &mut Stream::new(&[0x27, 0x10])).unwrap(),
-            10000.0
+            Float::from(10000i32)
         );
         assert_eq!(
             parse_number(0x1C, &mut Stream::new(&[0xD8, 0xF0])).unwrap(),
-            -10000.0
+            -Float::from(10000i32)
         );
         assert_eq!(
             parse_number(0x1D, &mut Stream::new(&[0x00, 0x01, 0x86, 0xA0])).unwrap(),
-            100000.0
+            Float::from(100000i32)
         );
         assert_eq!(
             parse_number(0x1D, &mut Stream::new(&[0xFF, 0xFE, 0x79, 0x60])).unwrap(),
-            -100000.0
+            -Float::from(100000i32)
         );
     }
 }

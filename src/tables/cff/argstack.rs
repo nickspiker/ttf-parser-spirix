@@ -1,7 +1,9 @@
 use super::CFFError;
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 pub struct ArgumentsStack<'a> {
-    pub data: &'a mut [f32],
+    pub data: &'a mut [Float],
     pub len: usize,
     pub max_len: usize,
 }
@@ -18,7 +20,7 @@ impl<'a> ArgumentsStack<'a> {
     }
 
     #[inline]
-    pub fn push(&mut self, n: f32) -> Result<(), CFFError> {
+    pub fn push(&mut self, n: Float) -> Result<(), CFFError> {
         if self.len == self.max_len {
             Err(CFFError::ArgumentsStackLimitReached)
         } else {
@@ -29,12 +31,12 @@ impl<'a> ArgumentsStack<'a> {
     }
 
     #[inline]
-    pub fn at(&self, index: usize) -> f32 {
+    pub fn at(&self, index: usize) -> Float {
         self.data[index]
     }
 
     #[inline]
-    pub fn pop(&mut self) -> f32 {
+    pub fn pop(&mut self) -> Float {
         debug_assert!(!self.is_empty());
         self.len -= 1;
         self.data[self.len]

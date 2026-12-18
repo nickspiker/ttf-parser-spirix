@@ -14,6 +14,8 @@ use super::{calc_subroutine_bias, conv_subroutine_index, Builder, CFFError};
 use crate::parser::{NumFrom, Stream, TryNumFrom};
 use crate::var_store::*;
 use crate::{GlyphId, NormalizedCoordinate, OutlineBuilder, Rect, RectF};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 // https://docs.microsoft.com/en-us/typography/opentype/spec/cff2#7-top-dict-data
 // 'Operators in DICT may be preceded by up to a maximum of 513 operands.'
@@ -85,7 +87,7 @@ struct TopDictData {
 fn parse_top_dict(data: &[u8]) -> Option<TopDictData> {
     let mut dict_data = TopDictData::default();
 
-    let mut operands_buffer = [0.0; MAX_OPERANDS_LEN];
+    let mut operands_buffer = [Float::ZERO; MAX_OPERANDS_LEN];
     let mut dict_parser = DictionaryParser::new(data, &mut operands_buffer);
     while let Some(operator) = dict_parser.parse_next() {
         if operator.get() == top_dict_operator::CHAR_STRINGS_OFFSET {
@@ -108,7 +110,7 @@ fn parse_top_dict(data: &[u8]) -> Option<TopDictData> {
 fn parse_font_dict(data: &[u8]) -> Option<Range<usize>> {
     let mut private_dict_range = None;
 
-    let mut operands_buffer = [0.0; MAX_OPERANDS_LEN];
+    let mut operands_buffer = [Float::ZERO; MAX_OPERANDS_LEN];
     let mut dict_parser = DictionaryParser::new(data, &mut operands_buffer);
     while let Some(operator) = dict_parser.parse_next() {
         if operator.get() == font_dict_operator::PRIVATE_DICT_SIZE_AND_OFFSET {
@@ -116,8 +118,8 @@ fn parse_font_dict(data: &[u8]) -> Option<Range<usize>> {
             let operands = dict_parser.operands();
 
             if operands.len() == 2 {
-                let len = usize::try_from(operands[0] as i32).ok()?;
-                let start = usize::try_from(operands[1] as i32).ok()?;
+                let len = usize::try_from(operands[0].to_i32()).ok()?;
+                let start = usize::try_from(operands[1].to_i32()).ok()?;
                 let end = start.checked_add(len)?;
                 private_dict_range = Some(start..end);
             }
@@ -131,7 +133,7 @@ fn parse_font_dict(data: &[u8]) -> Option<Range<usize>> {
 
 fn parse_private_dict(data: &[u8]) -> Option<usize> {
     let mut subroutines_offset = None;
-    let mut operands_buffer = [0.0; MAX_OPERANDS_LEN];
+    let mut operands_buffer = [Float::ZERO; MAX_OPERANDS_LEN];
     let mut dict_parser = DictionaryParser::new(data, &mut operands_buffer);
     while let Some(operator) = dict_parser.parse_next() {
         if operator.get() == private_dict_operator::LOCAL_SUBROUTINES_OFFSET {
@@ -139,7 +141,7 @@ fn parse_private_dict(data: &[u8]) -> Option<usize> {
             let operands = dict_parser.operands();
 
             if operands.len() == 1 {
-                subroutines_offset = usize::try_from(operands[0] as i32).ok();
+                subroutines_offset = usize::try_from(operands[0].to_i32()).ok();
             }
 
             break;
@@ -155,14 +157,14 @@ const SCALARS_MAX: u8 = 64;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Scalars {
-    d: [f32; SCALARS_MAX as usize], // 256B
+    d: [Float; SCALARS_MAX as usize], // 256B
     len: u8,
 }
 
 impl Default for Scalars {
     fn default() -> Self {
         Scalars {
-            d: [0.0; SCALARS_MAX as usize],
+            d: [Float::ZERO; SCALARS_MAX as usize],
             len: 0,
         }
     }
@@ -177,15 +179,15 @@ impl Scalars {
         self.len = 0;
     }
 
-    pub fn at(&self, i: u8) -> f32 {
+    pub fn at(&self, i: u8) -> Float {
         if i < self.len {
             self.d[usize::from(i)]
         } else {
-            0.0
+            Float::ZERO
         }
     }
 
-    pub fn push(&mut self, n: f32) -> Option<()> {
+    pub fn push(&mut self, n: Float) -> Option<()> {
         if self.len < SCALARS_MAX {
             self.d[usize::from(self.len)] = n;
             self.len += 1;
@@ -253,21 +255,21 @@ fn parse_char_string(
     };
 
     let stack = ArgumentsStack {
-        data: &mut [0.0; MAX_ARGUMENTS_STACK_LEN], // 2052B
+        data: &mut [Float::ZERO; MAX_ARGUMENTS_STACK_LEN], // 2052B
         len: 0,
         max_len: MAX_ARGUMENTS_STACK_LEN,
     };
     let mut parser = CharStringParser {
         stack,
         builder: &mut inner_builder,
-        x: 0.0,
-        y: 0.0,
+        x: Float::ZERO,
+        y: Float::ZERO,
         has_move_to: false,
         is_first_move_to: true,
         width_only: false,
     };
     _parse_char_string(&mut ctx, data, 0, &mut parser)?;
-    // let _ = _parse_char_string(&mut ctx, data, 0.0, 0.0, &mut stack, 0, &mut inner_builder)?;
+    // let _ = _parse_char_string(&mut ctx, data, Float::ZERO, Float::ZERO, &mut stack, 0, &mut inner_builder)?;
 
     let bbox = parser.builder.bbox;
 
@@ -423,7 +425,7 @@ fn _parse_char_string(
             }
             operator::SHORT_INT => {
                 let n = s.read::<i16>().ok_or(CFFError::ReadOutOfBounds)?;
-                p.stack.push(f32::from(n))?;
+                p.stack.push(Float::from(n))?;
             }
             operator::CALL_GLOBAL_SUBROUTINE => {
                 if p.stack.is_empty() {

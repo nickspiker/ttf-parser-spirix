@@ -2,6 +2,8 @@
 //! https://developer.apple.com/fonts/TrueType-Reference-Manual/RM06/Chap6trak.html) implementation.
 
 use crate::parser::{Fixed, FromData, LazyArray16, Offset, Offset16, Offset32, Stream};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 #[derive(Clone, Copy, Debug)]
 struct TrackTableRecord {
@@ -28,7 +30,7 @@ impl FromData for TrackTableRecord {
 #[derive(Clone, Copy, Debug)]
 pub struct Track<'a> {
     /// A track value.
-    pub value: f32,
+    pub value: Float,
     /// The `name` table index for the track's name.
     pub name_index: u16,
     /// A list of tracking values for each size.

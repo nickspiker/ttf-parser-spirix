@@ -49,11 +49,9 @@ Font parsing starts with a [`Face`].
 #[macro_use]
 extern crate std;
 
-#[cfg(not(any(feature = "std", feature = "no-std-float")))]
-compile_error!("You have to activate either the `std` or the `no-std-float` feature.");
+use spirix::ScalarF4E4;
 
-#[cfg(not(feature = "std"))]
-use core_maths::CoreFloat;
+type S44 = ScalarF4E4;
 
 #[cfg(feature = "apple-layout")]
 mod aat;
@@ -165,13 +163,13 @@ impl From<i16> for NormalizedCoordinate {
     }
 }
 
-impl From<f32> for NormalizedCoordinate {
+impl From<S44> for NormalizedCoordinate {
     /// Creates a new coordinate.
     ///
     /// The provided number will be clamped to the -1.0..1.0 range.
     #[inline]
-    fn from(n: f32) -> Self {
-        NormalizedCoordinate((parser::f32_bound(-1.0, n, 1.0) * 16384.0) as i16)
+    fn from(n: S44) -> Self {
+        NormalizedCoordinate((n.clamp(-1, 1) * S44::from(16384)).to_i16())
     }
 }
 
@@ -190,14 +188,14 @@ impl NormalizedCoordinate {
 /// ```
 /// use ttf_parser::{Variation, Tag};
 ///
-/// Variation { axis: Tag::from_bytes(b"wght"), value: 500.0 };
+/// Variation { axis: Tag::from_bytes(b"wght"), value: spirix::ScalarF4E4::from(500) };
 /// ```
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Variation {
     /// An axis tag name.
     pub axis: Tag,
     /// An axis value.
-    pub value: f32,
+    pub value: S44,
 }
 
 /// A 4-byte tag.
@@ -363,36 +361,36 @@ impl Rect {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RectF {
     /// The horizontal minimum of the rect.
-    pub x_min: f32,
+    pub x_min: S44,
     /// The vertical minimum of the rect.
-    pub y_min: f32,
+    pub y_min: S44,
     /// The horizontal maximum of the rect.
-    pub x_max: f32,
+    pub x_max: S44,
     /// The vertical maximum of the rect.
-    pub y_max: f32,
+    pub y_max: S44,
 }
 
 impl RectF {
     #[inline]
     fn new() -> Self {
         RectF {
-            x_min: f32::MAX,
-            y_min: f32::MAX,
-            x_max: f32::MIN,
-            y_max: f32::MIN,
+            x_min: S44::MAX,
+            y_min: S44::MAX,
+            x_max: S44::MIN,
+            y_max: S44::MIN,
         }
     }
 
     #[inline]
     fn is_default(&self) -> bool {
-        self.x_min == f32::MAX
-            && self.y_min == f32::MAX
-            && self.x_max == f32::MIN
-            && self.y_max == f32::MIN
+        self.x_min == S44::MAX
+            && self.y_min == S44::MAX
+            && self.x_max == S44::MIN
+            && self.y_max == S44::MIN
     }
 
     #[inline]
-    fn extend_by(&mut self, x: f32, y: f32) {
+    fn extend_by(&mut self, x: S44, y: S44) {
         self.x_min = self.x_min.min(x);
         self.y_min = self.y_min.min(y);
         self.x_max = self.x_max.max(x);
@@ -402,10 +400,10 @@ impl RectF {
     #[inline]
     fn to_rect(self) -> Option<Rect> {
         Some(Rect {
-            x_min: i16::try_num_from(self.x_min)?,
-            y_min: i16::try_num_from(self.y_min)?,
-            x_max: i16::try_num_from(self.x_max)?,
-            y_max: i16::try_num_from(self.y_max)?,
+            x_min: self.x_min.to_i16(),
+            y_min: self.y_min.to_i16(),
+            x_max: self.x_max.to_i16(),
+            y_max: self.y_max.to_i16(),
         })
     }
 }
@@ -414,54 +412,53 @@ impl RectF {
 #[derive(Clone, Copy, PartialEq)]
 pub struct Transform {
     /// The 'a' component of the transform.
-    pub a: f32,
+    pub a: S44,
     /// The 'b' component of the transform.
-    pub b: f32,
+    pub b: S44,
     /// The 'c' component of the transform.
-    pub c: f32,
+    pub c: S44,
     /// The 'd' component of the transform.
-    pub d: f32,
+    pub d: S44,
     /// The 'e' component of the transform.
-    pub e: f32,
+    pub e: S44,
     /// The 'f' component of the transform.
-    pub f: f32,
+    pub f: S44,
 }
 
 impl Transform {
     /// Creates a new transform with the specified components.
     #[inline]
-    pub fn new(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> Self {
+    pub fn new(a: S44, b: S44, c: S44, d: S44, e: S44, f: S44) -> Self {
         Transform { a, b, c, d, e, f }
     }
 
     /// Creates a new translation transform.
     #[inline]
-    pub fn new_translate(tx: f32, ty: f32) -> Self {
-        Transform::new(1.0, 0.0, 0.0, 1.0, tx, ty)
+    pub fn new_translate(tx: S44, ty: S44) -> Self {
+        Transform::new(S44::ONE, S44::ZERO, S44::ZERO, S44::ONE, tx, ty)
     }
 
     /// Creates a new rotation transform.
     #[inline]
-    pub fn new_rotate(angle: f32) -> Self {
-        let cc = (angle * core::f32::consts::PI).cos();
-        let ss = (angle * core::f32::consts::PI).sin();
-
-        Transform::new(cc, ss, -ss, cc, 0.0, 0.0)
+    pub fn new_rotate(angle: S44) -> Self {
+        let angle_rad = angle * S44::PI;
+        let cc = angle_rad.cos();
+        let ss = angle_rad.sin();
+        Transform::new(cc, ss, -ss, cc, S44::ZERO, S44::ZERO)
     }
 
     /// Creates a new skew transform.
     #[inline]
-    pub fn new_skew(skew_x: f32, skew_y: f32) -> Self {
-        let x = (skew_x * core::f32::consts::PI).tan();
-        let y = (skew_y * core::f32::consts::PI).tan();
-
-        Transform::new(1.0, y, -x, 1.0, 0.0, 0.0)
+    pub fn new_skew(skew_x: S44, skew_y: S44) -> Self {
+        let x = (skew_x * S44::PI).tan();
+        let y = (skew_y * S44::PI).tan();
+        Transform::new(S44::ONE, y, -x, S44::ONE, S44::ZERO, S44::ZERO)
     }
 
     /// Creates a new scale transform.
     #[inline]
-    pub fn new_scale(sx: f32, sy: f32) -> Self {
-        Transform::new(sx, 0.0, 0.0, sy, 0.0, 0.0)
+    pub fn new_scale(sx: S44, sy: S44) -> Self {
+        Transform::new(sx, S44::ZERO, S44::ZERO, sy, S44::ZERO, S44::ZERO)
     }
 
     /// Combines two transforms with each other.
@@ -478,7 +475,7 @@ impl Transform {
     }
 
     #[inline]
-    fn apply_to(&self, x: &mut f32, y: &mut f32) {
+    fn apply_to(&self, x: &mut S44, y: &mut S44) {
         let tx = *x;
         let ty = *y;
         *x = self.a * tx + self.c * ty + self.e;
@@ -488,13 +485,12 @@ impl Transform {
     /// Checks whether a transform is the identity transform.
     #[inline]
     pub fn is_default(&self) -> bool {
-        // A direct float comparison is fine in our case.
-        self.a == 1.0
-            && self.b == 0.0
-            && self.c == 0.0
-            && self.d == 1.0
-            && self.e == 0.0
-            && self.f == 0.0
+        self.a == S44::ONE
+            && self.b == S44::ZERO
+            && self.c == S44::ZERO
+            && self.d == S44::ONE
+            && self.e == S44::ZERO
+            && self.f == S44::ZERO
     }
 }
 
@@ -502,12 +498,12 @@ impl Default for Transform {
     #[inline]
     fn default() -> Self {
         Transform {
-            a: 1.0,
-            b: 0.0,
-            c: 0.0,
-            d: 1.0,
-            e: 0.0,
-            f: 0.0,
+            a: S44::ONE,
+            b: S44::ZERO,
+            c: S44::ZERO,
+            d: S44::ONE,
+            e: S44::ZERO,
+            f: S44::ZERO,
         }
     }
 }
@@ -526,9 +522,9 @@ impl core::fmt::Debug for Transform {
 #[derive(Clone, Copy, Debug)]
 pub struct PointF {
     /// The X-axis coordinate.
-    pub x: f32,
+    pub x: S44,
     /// The Y-axis coordinate.
-    pub y: f32,
+    pub y: S44,
 }
 
 /// Phantom points.
@@ -568,8 +564,8 @@ impl RgbaColor {
         }
     }
 
-    pub(crate) fn apply_alpha(&mut self, alpha: f32) {
-        self.alpha = (((f32::from(self.alpha) / 255.0) * alpha) * 255.0) as u8;
+    pub(crate) fn apply_alpha(&mut self, alpha: S44) {
+        self.alpha = (self.alpha * alpha).to_u8();
     }
 }
 
@@ -578,16 +574,16 @@ pub trait OutlineBuilder {
     /// Appends a MoveTo segment.
     ///
     /// Start of a contour.
-    fn move_to(&mut self, x: f32, y: f32);
+    fn move_to(&mut self, x: S44, y: S44);
 
     /// Appends a LineTo segment.
-    fn line_to(&mut self, x: f32, y: f32);
+    fn line_to(&mut self, x: S44, y: S44);
 
     /// Appends a QuadTo segment.
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32);
+    fn quad_to(&mut self, x1: S44, y1: S44, x: S44, y: S44);
 
     /// Appends a CurveTo segment.
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32);
+    fn curve_to(&mut self, x1: S44, y1: S44, x2: S44, y2: S44, x: S44, y: S44);
 
     /// Appends a ClosePath segment.
     ///
@@ -597,10 +593,10 @@ pub trait OutlineBuilder {
 
 struct DummyOutline;
 impl OutlineBuilder for DummyOutline {
-    fn move_to(&mut self, _: f32, _: f32) {}
-    fn line_to(&mut self, _: f32, _: f32) {}
-    fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+    fn move_to(&mut self, _: S44, _: S44) {}
+    fn line_to(&mut self, _: S44, _: S44) {}
+    fn quad_to(&mut self, _: S44, _: S44, _: S44, _: S44) {}
+    fn curve_to(&mut self, _: S44, _: S44, _: S44, _: S44, _: S44, _: S44) {}
     fn close(&mut self) {}
 }
 
@@ -1482,11 +1478,11 @@ impl<'a> Face<'a> {
     ///
     /// Returns `0.0` when `post` table is not present.
     #[inline]
-    pub fn italic_angle(&self) -> f32 {
+    pub fn italic_angle(&self) -> S44 {
         self.tables
             .post
             .map(|table| table.italic_angle)
-            .unwrap_or(0.0)
+            .unwrap_or(S44::ZERO)
     }
 
     // Read https://github.com/freetype/freetype/blob/49270c17011491227ec7bd3fb73ede4f674aa065/src/sfnt/sfobjs.c#L1279
@@ -1906,22 +1902,20 @@ impl<'a> Face<'a> {
     pub fn glyph_hor_advance(&self, glyph_id: GlyphId) -> Option<u16> {
         #[cfg(feature = "variable-fonts")]
         {
-            let mut advance = self.tables.hmtx?.advance(glyph_id)? as f32;
+            let mut advance = S44::from(self.tables.hmtx?.advance(glyph_id)?);
 
             if self.is_variable() {
                 // Ignore variation offset when `hvar` is not set.
                 if let Some(hvar) = self.tables.hvar {
                     if let Some(offset) = hvar.advance_offset(glyph_id, self.coords()) {
-                        // We can't use `round()` in `no_std`, so this is the next best thing.
-                        advance += offset + 0.5;
+                        advance = (advance + offset).round();
                     }
                 } else if let Some(points) = self.glyph_phantom_points(glyph_id) {
-                    // We can't use `round()` in `no_std`, so this is the next best thing.
-                    advance += points.right.x + 0.5
+                    advance = (advance + points.right.x).round();
                 }
             }
 
-            u16::try_num_from(advance)
+            u16::try_from(advance.to_i32() as u32).ok()
         }
 
         #[cfg(not(feature = "variable-fonts"))]
@@ -1937,22 +1931,20 @@ impl<'a> Face<'a> {
     pub fn glyph_ver_advance(&self, glyph_id: GlyphId) -> Option<u16> {
         #[cfg(feature = "variable-fonts")]
         {
-            let mut advance = self.tables.vmtx?.advance(glyph_id)? as f32;
+            let mut advance = S44::from(self.tables.vmtx?.advance(glyph_id)?);
 
             if self.is_variable() {
                 // Ignore variation offset when `vvar` is not set.
                 if let Some(vvar) = self.tables.vvar {
                     if let Some(offset) = vvar.advance_offset(glyph_id, self.coords()) {
-                        // We can't use `round()` in `no_std`, so this is the next best thing.
-                        advance += offset + 0.5;
+                        advance = (advance + offset).round();
                     }
                 } else if let Some(points) = self.glyph_phantom_points(glyph_id) {
-                    // We can't use `round()` in `no_std`, so this is the next best thing.
-                    advance += points.bottom.y + 0.5
+                    advance = (advance + points.bottom.y).round();
                 }
             }
 
-            u16::try_num_from(advance)
+            u16::try_from(advance.to_i32() as u32).ok()
         }
 
         #[cfg(not(feature = "variable-fonts"))]
@@ -1968,19 +1960,18 @@ impl<'a> Face<'a> {
     pub fn glyph_hor_side_bearing(&self, glyph_id: GlyphId) -> Option<i16> {
         #[cfg(feature = "variable-fonts")]
         {
-            let mut bearing = self.tables.hmtx?.side_bearing(glyph_id)? as f32;
+            let mut bearing = S44::from(self.tables.hmtx?.side_bearing(glyph_id)?);
 
             if self.is_variable() {
                 // Ignore variation offset when `hvar` is not set.
                 if let Some(hvar) = self.tables.hvar {
                     if let Some(offset) = hvar.left_side_bearing_offset(glyph_id, self.coords()) {
-                        // We can't use `round()` in `no_std`, so this is the next best thing.
-                        bearing += offset + 0.5;
+                        bearing = (bearing + offset).round();
                     }
                 }
             }
 
-            i16::try_num_from(bearing)
+            Some(bearing.to_i16())
         }
 
         #[cfg(not(feature = "variable-fonts"))]
@@ -1996,19 +1987,18 @@ impl<'a> Face<'a> {
     pub fn glyph_ver_side_bearing(&self, glyph_id: GlyphId) -> Option<i16> {
         #[cfg(feature = "variable-fonts")]
         {
-            let mut bearing = self.tables.vmtx?.side_bearing(glyph_id)? as f32;
+            let mut bearing = S44::from(self.tables.vmtx?.side_bearing(glyph_id)?);
 
             if self.is_variable() {
                 // Ignore variation offset when `vvar` is not set.
                 if let Some(vvar) = self.tables.vvar {
                     if let Some(offset) = vvar.top_side_bearing_offset(glyph_id, self.coords()) {
-                        // We can't use `round()` in `no_std`, so this is the next best thing.
-                        bearing += offset + 0.5;
+                        bearing = (bearing + offset).round();
                     }
                 }
             }
 
-            i16::try_num_from(bearing)
+            Some(bearing.to_i16())
         }
 
         #[cfg(not(feature = "variable-fonts"))]
@@ -2024,19 +2014,19 @@ impl<'a> Face<'a> {
     pub fn glyph_y_origin(&self, glyph_id: GlyphId) -> Option<i16> {
         #[cfg(feature = "variable-fonts")]
         {
-            let mut origin = self.tables.vorg.map(|vorg| vorg.glyph_y_origin(glyph_id))? as f32;
+            let mut origin =
+                S44::from(self.tables.vorg.map(|vorg| vorg.glyph_y_origin(glyph_id))?);
 
             if self.is_variable() {
                 // Ignore variation offset when `vvar` is not set.
                 if let Some(vvar) = self.tables.vvar {
                     if let Some(offset) = vvar.vertical_origin_offset(glyph_id, self.coords()) {
-                        // We can't use `round()` in `no_std`, so this is the next best thing.
-                        origin += offset + 0.5;
+                        origin = (origin + offset).round();
                     }
                 }
             }
 
-            i16::try_num_from(origin)
+            Some(origin.to_i16())
         }
 
         #[cfg(not(feature = "variable-fonts"))]
@@ -2311,7 +2301,7 @@ impl<'a> Face<'a> {
     ///
     /// Returns `None` when face is not variable or doesn't have such axis.
     #[cfg(feature = "variable-fonts")]
-    pub fn set_variation(&mut self, axis: Tag, value: f32) -> Option<()> {
+    pub fn set_variation(&mut self, axis: Tag, value: S44) -> Option<()> {
         if !self.is_variable() {
             return None;
         }
@@ -2359,11 +2349,11 @@ impl<'a> Face<'a> {
 
     #[cfg(feature = "variable-fonts")]
     #[inline]
-    fn metrics_var_offset(&self, tag: Tag) -> f32 {
+    fn metrics_var_offset(&self, tag: Tag) -> S44 {
         self.tables
             .mvar
             .and_then(|table| table.metric_offset(tag, self.coords()))
-            .unwrap_or(0.0)
+            .unwrap_or(S44::ZERO)
     }
 
     #[inline]
@@ -2376,11 +2366,8 @@ impl<'a> Face<'a> {
     #[inline]
     fn apply_metrics_variation_to(&self, tag: Tag, value: &mut i16) {
         if self.is_variable() {
-            let v = f32::from(*value) + self.metrics_var_offset(tag);
-            // TODO: Should probably round it, but f32::round is not available in core.
-            if let Some(v) = i16::try_num_from(v) {
-                *value = v;
-            }
+            let v = (S44::from(*value) + self.metrics_var_offset(tag)).round();
+            *value = v.to_i16();
         }
     }
 

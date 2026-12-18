@@ -13,6 +13,8 @@ use crate::var_store::ItemVariationStore;
 use crate::NormalizedCoordinate;
 use crate::{cpal, Fixed, LazyArray32, RectF, Transform};
 use crate::{GlyphId, RgbaColor};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 /// A [base glyph](
 /// https://learn.microsoft.com/en-us/typography/opentype/spec/colr#baseglyph-and-layer-records).
@@ -93,7 +95,7 @@ impl<'a> ClipList<'a> {
             let format = s.read::<u8>()?;
 
             #[cfg(not(feature = "variable-fonts"))]
-            let deltas = [0.0, 0.0, 0.0, 0.0];
+            let deltas = [Float::ZERO, Float::ZERO, Float::ZERO, Float::ZERO];
             #[cfg(feature = "variable-fonts")]
             let deltas = if format == 2 {
                 let mut var_s = s.clone();
@@ -102,14 +104,14 @@ impl<'a> ClipList<'a> {
 
                 variation_data.read_deltas::<4>(var_index_base, coords)
             } else {
-                [0.0, 0.0, 0.0, 0.0]
+                [Float::ZERO, Float::ZERO, Float::ZERO, Float::ZERO]
             };
 
             Some(ClipBox {
-                x_min: s.read::<i16>()? as f32 + deltas[0],
-                y_min: s.read::<i16>()? as f32 + deltas[1],
-                x_max: s.read::<i16>()? as f32 + deltas[2],
-                y_max: s.read::<i16>()? as f32 + deltas[3],
+                x_min: Float::from(s.read::<i16>()?) + deltas[0],
+                y_min: Float::from(s.read::<i16>()?) + deltas[1],
+                x_max: Float::from(s.read::<i16>()?) + deltas[2],
+                y_max: Float::from(s.read::<i16>()?) + deltas[3],
             })
         })
     }
@@ -281,9 +283,9 @@ impl NonVarColorLine<'_> {
             self.palettes.get(palette, info.palette_index)?
         };
 
-        color.apply_alpha(info.alpha.to_f32());
+        color.apply_alpha(info.alpha.to_float());
         Some(ColorStop {
-            stop_offset: info.stop_offset.to_f32(),
+            stop_offset: info.stop_offset.to_float(),
             color,
         })
     }
@@ -336,7 +338,7 @@ enum ColorLine<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct ColorStop {
     /// The offset of the color stop.
-    pub stop_offset: f32,
+    pub stop_offset: Float,
     /// The color of the color stop.
     pub color: RgbaColor,
 }
@@ -345,17 +347,17 @@ pub struct ColorStop {
 #[derive(Clone)]
 pub struct LinearGradient<'a> {
     /// The `x0` value.
-    pub x0: f32,
+    pub x0: Float,
     /// The `y0` value.
-    pub y0: f32,
+    pub y0: Float,
     /// The `x1` value.
-    pub x1: f32,
+    pub x1: Float,
     /// The `y1` value.
-    pub y1: f32,
+    pub y1: Float,
     /// The `x2` value.
-    pub x2: f32,
+    pub x2: Float,
     /// The `y2` value.
-    pub y2: f32,
+    pub y2: Float,
     /// The extend.
     pub extend: GradientExtend,
     #[cfg(feature = "variable-fonts")]
@@ -409,17 +411,17 @@ impl<'a> LinearGradient<'a> {
 #[derive(Clone)]
 pub struct RadialGradient<'a> {
     /// The `x0` value.
-    pub x0: f32,
+    pub x0: Float,
     /// The `y0` value.
-    pub y0: f32,
+    pub y0: Float,
     /// The `r0` value.
-    pub r0: f32,
+    pub r0: Float,
     /// The `r1` value.
-    pub r1: f32,
+    pub r1: Float,
     /// The `x1` value.
-    pub x1: f32,
+    pub x1: Float,
     /// The `y1` value.
-    pub y1: f32,
+    pub y1: Float,
     /// The extend.
     pub extend: GradientExtend,
     #[cfg(feature = "variable-fonts")]
@@ -473,13 +475,13 @@ impl<'a> RadialGradient<'a> {
 #[derive(Clone)]
 pub struct SweepGradient<'a> {
     /// The x of the center.
-    pub center_x: f32,
+    pub center_x: Float,
     /// The y of the center.
-    pub center_y: f32,
+    pub center_y: Float,
     /// The start angle.
-    pub start_angle: f32,
+    pub start_angle: Float,
     /// The end angle.
-    pub end_angle: f32,
+    pub end_angle: Float,
     /// The extend.
     pub extend: GradientExtend,
     #[cfg(feature = "variable-fonts")]
@@ -1062,7 +1064,7 @@ impl<'a> Table<'a> {
                     self.palettes.get(palette, palette_index)?
                 };
 
-                color.apply_alpha(alpha.to_f32());
+                color.apply_alpha(alpha.to_float());
                 painter.paint(Paint::Solid(color));
             }
             #[cfg(feature = "variable-fonts")]
@@ -1092,12 +1094,12 @@ impl<'a> Table<'a> {
                     self.parse_color_line(offset + color_line_offset.to_usize(), foreground_color)?;
 
                 painter.paint(Paint::LinearGradient(LinearGradient {
-                    x0: s.read::<i16>()? as f32,
-                    y0: s.read::<i16>()? as f32,
-                    x1: s.read::<i16>()? as f32,
-                    y1: s.read::<i16>()? as f32,
-                    x2: s.read::<i16>()? as f32,
-                    y2: s.read::<i16>()? as f32,
+                    x0: Float::from(s.read::<i16>()?),
+                    y0: Float::from(s.read::<i16>()?),
+                    x1: Float::from(s.read::<i16>()?),
+                    y1: Float::from(s.read::<i16>()?),
+                    x2: Float::from(s.read::<i16>()?),
+                    y2: Float::from(s.read::<i16>()?),
                     extend: color_line.extend,
                     #[cfg(feature = "variable-fonts")]
                     variation_data: self.variation_data(),
@@ -1121,12 +1123,12 @@ impl<'a> Table<'a> {
                     .read_deltas::<6>(var_index_base, coords);
 
                 painter.paint(Paint::LinearGradient(LinearGradient {
-                    x0: s.read::<i16>()? as f32 + deltas[0],
-                    y0: s.read::<i16>()? as f32 + deltas[1],
-                    x1: s.read::<i16>()? as f32 + deltas[2],
-                    y1: s.read::<i16>()? as f32 + deltas[3],
-                    x2: s.read::<i16>()? as f32 + deltas[4],
-                    y2: s.read::<i16>()? as f32 + deltas[5],
+                    x0: Float::from(s.read::<i16>()?) + deltas[0],
+                    y0: Float::from(s.read::<i16>()?) + deltas[1],
+                    x1: Float::from(s.read::<i16>()?) + deltas[2],
+                    y1: Float::from(s.read::<i16>()?) + deltas[3],
+                    x2: Float::from(s.read::<i16>()?) + deltas[4],
+                    y2: Float::from(s.read::<i16>()?) + deltas[5],
                     extend: color_line.extend,
                     variation_data: self.variation_data(),
                     color_line: ColorLine::VarColorLine(color_line),
@@ -1138,12 +1140,12 @@ impl<'a> Table<'a> {
                 let color_line =
                     self.parse_color_line(offset + color_line_offset.to_usize(), foreground_color)?;
                 painter.paint(Paint::RadialGradient(RadialGradient {
-                    x0: s.read::<i16>()? as f32,
-                    y0: s.read::<i16>()? as f32,
-                    r0: s.read::<u16>()? as f32,
-                    x1: s.read::<i16>()? as f32,
-                    y1: s.read::<i16>()? as f32,
-                    r1: s.read::<u16>()? as f32,
+                    x0: Float::from(s.read::<i16>()?),
+                    y0: Float::from(s.read::<i16>()?),
+                    r0: Float::from(s.read::<u16>()?),
+                    x1: Float::from(s.read::<i16>()?),
+                    y1: Float::from(s.read::<i16>()?),
+                    r1: Float::from(s.read::<u16>()?),
                     extend: color_line.extend,
                     #[cfg(feature = "variable-fonts")]
                     variation_data: self.variation_data(),
@@ -1168,12 +1170,12 @@ impl<'a> Table<'a> {
                     .read_deltas::<6>(var_index_base, coords);
 
                 painter.paint(Paint::RadialGradient(RadialGradient {
-                    x0: s.read::<i16>()? as f32 + deltas[0],
-                    y0: s.read::<i16>()? as f32 + deltas[1],
-                    r0: s.read::<u16>()? as f32 + deltas[2],
-                    x1: s.read::<i16>()? as f32 + deltas[3],
-                    y1: s.read::<i16>()? as f32 + deltas[4],
-                    r1: s.read::<u16>()? as f32 + deltas[5],
+                    x0: Float::from(s.read::<i16>()?) + deltas[0],
+                    y0: Float::from(s.read::<i16>()?) + deltas[1],
+                    r0: Float::from(s.read::<u16>()?) + deltas[2],
+                    x1: Float::from(s.read::<i16>()?) + deltas[3],
+                    y1: Float::from(s.read::<i16>()?) + deltas[4],
+                    r1: Float::from(s.read::<u16>()?) + deltas[5],
                     extend: color_line.extend,
                     variation_data: self.variation_data(),
                     color_line: ColorLine::VarColorLine(color_line),
@@ -1185,10 +1187,10 @@ impl<'a> Table<'a> {
                 let color_line =
                     self.parse_color_line(offset + color_line_offset.to_usize(), foreground_color)?;
                 painter.paint(Paint::SweepGradient(SweepGradient {
-                    center_x: s.read::<i16>()? as f32,
-                    center_y: s.read::<i16>()? as f32,
-                    start_angle: s.read::<F2DOT14>()?.to_f32(),
-                    end_angle: s.read::<F2DOT14>()?.to_f32(),
+                    center_x: Float::from(s.read::<i16>()?),
+                    center_y: Float::from(s.read::<i16>()?),
+                    start_angle: s.read::<F2DOT14>()?.to_float(),
+                    end_angle: s.read::<F2DOT14>()?.to_float(),
                     extend: color_line.extend,
                     color_line: ColorLine::NonVarColorLine(color_line),
                     #[cfg(feature = "variable-fonts")]
@@ -1213,8 +1215,8 @@ impl<'a> Table<'a> {
                     .read_deltas::<4>(var_index_base, coords);
 
                 painter.paint(Paint::SweepGradient(SweepGradient {
-                    center_x: s.read::<i16>()? as f32 + deltas[0],
-                    center_y: s.read::<i16>()? as f32 + deltas[1],
+                    center_x: Float::from(s.read::<i16>()?) + deltas[0],
+                    center_y: Float::from(s.read::<i16>()?) + deltas[1],
                     start_angle: s.read::<F2DOT14>()?.apply_float_delta(deltas[2]),
                     end_angle: s.read::<F2DOT14>()?.apply_float_delta(deltas[3]),
                     extend: color_line.extend,
@@ -1318,8 +1320,8 @@ impl<'a> Table<'a> {
             14 => {
                 // PaintTranslate
                 let paint_offset = s.read::<Offset24>()?;
-                let tx = f32::from(s.read::<i16>()?);
-                let ty = f32::from(s.read::<i16>()?);
+                let tx = Float::from(s.read::<i16>()?);
+                let ty = Float::from(s.read::<i16>()?);
 
                 painter.push_transform(Transform::new_translate(tx, ty));
                 self.parse_paint(
@@ -1346,8 +1348,8 @@ impl<'a> Table<'a> {
                     .variation_data()
                     .read_deltas::<2>(var_index_base, coords);
 
-                let tx = f32::from(s.read::<i16>()?) + deltas[0];
-                let ty = f32::from(s.read::<i16>()?) + deltas[1];
+                let tx = Float::from(s.read::<i16>()?) + deltas[0];
+                let ty = Float::from(s.read::<i16>()?) + deltas[1];
 
                 painter.push_transform(Transform::new_translate(tx, ty));
                 self.parse_paint(
@@ -1363,8 +1365,8 @@ impl<'a> Table<'a> {
             16 => {
                 // PaintScale
                 let paint_offset = s.read::<Offset24>()?;
-                let sx = s.read::<F2DOT14>()?.to_f32();
-                let sy = s.read::<F2DOT14>()?.to_f32();
+                let sx = s.read::<F2DOT14>()?.to_float();
+                let sy = s.read::<F2DOT14>()?.to_float();
 
                 painter.push_transform(Transform::new_scale(sx, sy));
                 self.parse_paint(
@@ -1408,10 +1410,10 @@ impl<'a> Table<'a> {
             18 => {
                 // PaintScaleAroundCenter
                 let paint_offset = s.read::<Offset24>()?;
-                let sx = s.read::<F2DOT14>()?.to_f32();
-                let sy = s.read::<F2DOT14>()?.to_f32();
-                let center_x = f32::from(s.read::<i16>()?);
-                let center_y = f32::from(s.read::<i16>()?);
+                let sx = s.read::<F2DOT14>()?.to_float();
+                let sy = s.read::<F2DOT14>()?.to_float();
+                let center_x = Float::from(s.read::<i16>()?);
+                let center_y = Float::from(s.read::<i16>()?);
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_scale(sx, sy));
@@ -1444,8 +1446,8 @@ impl<'a> Table<'a> {
 
                 let sx = s.read::<F2DOT14>()?.apply_float_delta(deltas[0]);
                 let sy = s.read::<F2DOT14>()?.apply_float_delta(deltas[1]);
-                let center_x = f32::from(s.read::<i16>()?) + deltas[2];
-                let center_y = f32::from(s.read::<i16>()?) + deltas[3];
+                let center_x = Float::from(s.read::<i16>()?) + deltas[2];
+                let center_y = Float::from(s.read::<i16>()?) + deltas[3];
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_scale(sx, sy));
@@ -1465,7 +1467,7 @@ impl<'a> Table<'a> {
             20 => {
                 // PaintScaleUniform
                 let paint_offset = s.read::<Offset24>()?;
-                let scale = s.read::<F2DOT14>()?.to_f32();
+                let scale = s.read::<F2DOT14>()?.to_float();
 
                 painter.push_transform(Transform::new_scale(scale, scale));
                 self.parse_paint(
@@ -1508,9 +1510,9 @@ impl<'a> Table<'a> {
             22 => {
                 // PaintScaleUniformAroundCenter
                 let paint_offset = s.read::<Offset24>()?;
-                let scale = s.read::<F2DOT14>()?.to_f32();
-                let center_x = f32::from(s.read::<i16>()?);
-                let center_y = f32::from(s.read::<i16>()?);
+                let scale = s.read::<F2DOT14>()?.to_float();
+                let center_x = Float::from(s.read::<i16>()?);
+                let center_y = Float::from(s.read::<i16>()?);
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_scale(scale, scale));
@@ -1542,8 +1544,8 @@ impl<'a> Table<'a> {
                     .read_deltas::<3>(var_index_base, coords);
 
                 let scale = s.read::<F2DOT14>()?.apply_float_delta(deltas[0]);
-                let center_x = f32::from(s.read::<i16>()?) + deltas[1];
-                let center_y = f32::from(s.read::<i16>()?) + deltas[2];
+                let center_x = Float::from(s.read::<i16>()?) + deltas[1];
+                let center_y = Float::from(s.read::<i16>()?) + deltas[2];
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_scale(scale, scale));
@@ -1563,7 +1565,7 @@ impl<'a> Table<'a> {
             24 => {
                 // PaintRotate
                 let paint_offset = s.read::<Offset24>()?;
-                let angle = s.read::<F2DOT14>()?.to_f32();
+                let angle = s.read::<F2DOT14>()?.to_float();
 
                 painter.push_transform(Transform::new_rotate(angle));
                 self.parse_paint(
@@ -1606,9 +1608,9 @@ impl<'a> Table<'a> {
             26 => {
                 // PaintRotateAroundCenter
                 let paint_offset = s.read::<Offset24>()?;
-                let angle = s.read::<F2DOT14>()?.to_f32();
-                let center_x = f32::from(s.read::<i16>()?);
-                let center_y = f32::from(s.read::<i16>()?);
+                let angle = s.read::<F2DOT14>()?.to_float();
+                let center_x = Float::from(s.read::<i16>()?);
+                let center_y = Float::from(s.read::<i16>()?);
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_rotate(angle));
@@ -1640,8 +1642,8 @@ impl<'a> Table<'a> {
                     .read_deltas::<3>(var_index_base, coords);
 
                 let angle = s.read::<F2DOT14>()?.apply_float_delta(deltas[0]);
-                let center_x = f32::from(s.read::<i16>()?) + deltas[1];
-                let center_y = f32::from(s.read::<i16>()?) + deltas[2];
+                let center_x = Float::from(s.read::<i16>()?) + deltas[1];
+                let center_y = Float::from(s.read::<i16>()?) + deltas[2];
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_rotate(angle));
@@ -1661,8 +1663,8 @@ impl<'a> Table<'a> {
             28 => {
                 // PaintSkew
                 let paint_offset = s.read::<Offset24>()?;
-                let skew_x = s.read::<F2DOT14>()?.to_f32();
-                let skew_y = s.read::<F2DOT14>()?.to_f32();
+                let skew_x = s.read::<F2DOT14>()?.to_float();
+                let skew_y = s.read::<F2DOT14>()?.to_float();
 
                 painter.push_transform(Transform::new_skew(skew_x, skew_y));
                 self.parse_paint(
@@ -1706,10 +1708,10 @@ impl<'a> Table<'a> {
             30 => {
                 // PaintSkewAroundCenter
                 let paint_offset = s.read::<Offset24>()?;
-                let skew_x = s.read::<F2DOT14>()?.to_f32();
-                let skew_y = s.read::<F2DOT14>()?.to_f32();
-                let center_x = f32::from(s.read::<i16>()?);
-                let center_y = f32::from(s.read::<i16>()?);
+                let skew_x = s.read::<F2DOT14>()?.to_float();
+                let skew_y = s.read::<F2DOT14>()?.to_float();
+                let center_x = Float::from(s.read::<i16>()?);
+                let center_y = Float::from(s.read::<i16>()?);
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_skew(skew_x, skew_y));
@@ -1742,8 +1744,8 @@ impl<'a> Table<'a> {
 
                 let skew_x = s.read::<F2DOT14>()?.apply_float_delta(deltas[0]);
                 let skew_y = s.read::<F2DOT14>()?.apply_float_delta(deltas[1]);
-                let center_x = f32::from(s.read::<i16>()?) + deltas[2];
-                let center_y = f32::from(s.read::<i16>()?) + deltas[3];
+                let center_x = Float::from(s.read::<i16>()?) + deltas[2];
+                let center_y = Float::from(s.read::<i16>()?) + deltas[3];
 
                 painter.push_transform(Transform::new_translate(center_x, center_y));
                 painter.push_transform(Transform::new_skew(skew_x, skew_y));
@@ -1884,9 +1886,9 @@ impl VariationData<'_> {
         &self,
         var_index_base: u32,
         coordinates: &[NormalizedCoordinate],
-    ) -> [f32; N] {
+    ) -> [Float; N] {
         const NO_VARIATION_DELTAS: u32 = 0xFFFFFFFF;
-        let mut deltas = [0.0; N];
+        let mut deltas = [Float::ZERO; N];
 
         if coordinates.is_empty()
             || self.variation_store.is_none()
@@ -1902,7 +1904,7 @@ impl VariationData<'_> {
                 .delta_map
                 .and_then(|d| d.map(var_index_base + i as u32))
                 .and_then(|d| variation_store.parse_delta(d.0, d.1, coordinates))
-                .unwrap_or(0.0);
+                .unwrap_or(Float::ZERO);
         }
 
         deltas

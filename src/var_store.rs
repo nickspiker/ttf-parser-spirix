@@ -4,6 +4,8 @@
 
 use crate::parser::{FromData, LazyArray16, NumFrom, Stream};
 use crate::NormalizedCoordinate;
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ItemVariationStore<'a> {
@@ -76,7 +78,7 @@ impl<'a> ItemVariationStore<'a> {
         outer_index: u16,
         inner_index: u16,
         coordinates: &[NormalizedCoordinate],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         let offset = self.data_offsets.get(outer_index)?;
         let mut s = Stream::new_at(self.data, usize::num_from(offset))?;
         let item_count = s.read::<u16>()?;
@@ -101,15 +103,15 @@ impl<'a> ItemVariationStore<'a> {
 
         s.advance(usize::from(inner_index).checked_mul(usize::from(delta_set_len))?);
 
-        let mut delta = 0.0;
+        let mut delta = Float::ZERO;
         let mut i = 0;
         while i < word_delta_count {
             let idx = region_indices.get(i)?;
             let num = if has_long_words {
                 // TODO: use f64?
-                s.read::<i32>()? as f32
+                Float::from(s.read::<i32>()?)
             } else {
-                f32::from(s.read::<i16>()?)
+                Float::from(s.read::<i16>()?)
             };
             delta += num * self.regions.evaluate_region(idx, coordinates);
             i += 1;
@@ -118,9 +120,9 @@ impl<'a> ItemVariationStore<'a> {
         while i < region_index_count {
             let idx = region_indices.get(i)?;
             let num = if has_long_words {
-                f32::from(s.read::<i16>()?)
+                Float::from(s.read::<i16>()?)
             } else {
-                f32::from(s.read::<i8>()?)
+                Float::from(s.read::<i8>()?)
             };
             delta += num * self.regions.evaluate_region(idx, coordinates);
             i += 1;
@@ -138,17 +140,17 @@ pub struct VariationRegionList<'a> {
 
 impl<'a> VariationRegionList<'a> {
     #[inline]
-    pub(crate) fn evaluate_region(&self, index: u16, coordinates: &[NormalizedCoordinate]) -> f32 {
-        let mut v = 1.0;
+    pub(crate) fn evaluate_region(&self, index: u16, coordinates: &[NormalizedCoordinate]) -> Float {
+        let mut v = Float::ONE;
         for (i, coord) in coordinates.iter().enumerate() {
             let region = match self.regions.get(index * self.axis_count + i as u16) {
                 Some(r) => r,
-                None => return 0.0,
+                None => return Float::ZERO,
             };
 
             let factor = region.evaluate_axis(coord.get());
-            if factor == 0.0 {
-                return 0.0;
+            if factor == Float::ZERO {
+                return Float::ZERO;
             }
 
             v *= factor;
@@ -167,31 +169,31 @@ struct RegionAxisCoordinatesRecord {
 
 impl RegionAxisCoordinatesRecord {
     #[inline]
-    pub fn evaluate_axis(&self, coord: i16) -> f32 {
+    pub fn evaluate_axis(&self, coord: i16) -> Float {
         let start = self.start_coord;
         let peak = self.peak_coord;
         let end = self.end_coord;
 
         if start > peak || peak > end {
-            return 1.0;
+            return Float::ONE;
         }
 
         if start < 0 && end > 0 && peak != 0 {
-            return 1.0;
+            return Float::ONE;
         }
 
         if peak == 0 || coord == peak {
-            return 1.0;
+            return Float::ONE;
         }
 
         if coord <= start || end <= coord {
-            return 0.0;
+            return Float::ZERO;
         }
 
         if coord < peak {
-            f32::from(coord - start) / f32::from(peak - start)
+            Float::from(coord - start) / Float::from(peak - start)
         } else {
-            f32::from(end - coord) / f32::from(end - peak)
+            Float::from(end - coord) / Float::from(end - peak)
         }
     }
 }

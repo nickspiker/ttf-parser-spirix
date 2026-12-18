@@ -14,6 +14,8 @@ use core::convert::TryFrom;
 
 use crate::parser::{FromData, TryNumFrom};
 use crate::{OutlineBuilder, RectF};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 /// A list of errors that can occur during a CFF glyph outlining.
 #[allow(missing_docs)]
@@ -49,19 +51,19 @@ pub(crate) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     #[inline]
-    fn move_to(&mut self, x: f32, y: f32) {
+    fn move_to(&mut self, x: Float, y: Float) {
         self.bbox.extend_by(x, y);
         self.builder.move_to(x, y);
     }
 
     #[inline]
-    fn line_to(&mut self, x: f32, y: f32) {
+    fn line_to(&mut self, x: Float, y: Float) {
         self.bbox.extend_by(x, y);
         self.builder.line_to(x, y);
     }
 
     #[inline]
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+    fn curve_to(&mut self, x1: Float, y1: Float, x2: Float, y2: Float, x: Float, y: Float) {
         self.bbox.extend_by(x1, y1);
         self.bbox.extend_by(x2, y2);
         self.bbox.extend_by(x, y);
@@ -106,14 +108,14 @@ impl IsEven for usize {
 
 #[cfg(feature = "std")]
 #[inline]
-pub fn f32_abs(n: f32) -> f32 {
-    n.abs()
+pub fn f32_abs(n: Float) -> Float {
+    n.magnitude()
 }
 
 #[cfg(not(feature = "std"))]
 #[inline]
-pub fn f32_abs(n: f32) -> f32 {
-    if n.is_sign_negative() {
+pub fn f32_abs(n: Float) -> Float {
+    if n.is_negative() {
         -n
     } else {
         n
@@ -121,12 +123,12 @@ pub fn f32_abs(n: f32) -> f32 {
 }
 
 #[inline]
-pub fn conv_subroutine_index(index: f32, bias: u16) -> Result<u32, CFFError> {
+pub fn conv_subroutine_index(index: Float, bias: u16) -> Result<u32, CFFError> {
     conv_subroutine_index_impl(index, bias).ok_or(CFFError::InvalidSubroutineIndex)
 }
 
 #[inline]
-fn conv_subroutine_index_impl(index: f32, bias: u16) -> Option<u32> {
+fn conv_subroutine_index_impl(index: Float, bias: u16) -> Option<u32> {
     let index = i32::try_num_from(index)?;
     let bias = i32::from(bias);
 

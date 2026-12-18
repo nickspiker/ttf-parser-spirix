@@ -1,6 +1,9 @@
 //! A [PostScript Table](
 //! https://docs.microsoft.com/en-us/typography/opentype/spec/post) implementation.
 
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
+
 use crate::parser::{Fixed, LazyArray16, Stream};
 #[cfg(feature = "glyph-names")]
 use crate::GlyphId;
@@ -320,7 +323,7 @@ impl<'a> Iterator for Names<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Table<'a> {
     /// Italic angle in counter-clockwise degrees from the vertical.
-    pub italic_angle: f32,
+    pub italic_angle: Float,
     /// Underline metrics.
     pub underline_metrics: LineMetrics,
     /// Flag that indicates that the font is monospaced.

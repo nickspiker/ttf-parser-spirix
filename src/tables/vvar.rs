@@ -5,6 +5,8 @@ use crate::delta_set::DeltaSetIndexMap;
 use crate::parser::{Offset, Offset32, Stream};
 use crate::var_store::ItemVariationStore;
 use crate::{GlyphId, NormalizedCoordinate};
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
 
 /// A [Vertical Metrics Variations Table](
 /// https://docs.microsoft.com/en-us/typography/opentype/spec/hvar).
@@ -48,7 +50,7 @@ impl<'a> Table<'a> {
         &self,
         glyph_id: GlyphId,
         coordinates: &[NormalizedCoordinate],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         let (outer_idx, inner_idx) = if let Some(offset) = self.advance_height_mapping_offset {
             DeltaSetIndexMap::new(self.data.get(offset.to_usize()..)?).map(glyph_id.0 as u32)?
         } else {
@@ -69,7 +71,7 @@ impl<'a> Table<'a> {
         &self,
         glyph_id: GlyphId,
         coordinates: &[NormalizedCoordinate],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         let set_data = self.data.get(self.tsb_mapping_offset?.to_usize()..)?;
         self.side_bearing_offset(glyph_id, coordinates, set_data)
     }
@@ -80,7 +82,7 @@ impl<'a> Table<'a> {
         &self,
         glyph_id: GlyphId,
         coordinates: &[NormalizedCoordinate],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         let set_data = self.data.get(self.bsb_mapping_offset?.to_usize()..)?;
         self.side_bearing_offset(glyph_id, coordinates, set_data)
     }
@@ -91,7 +93,7 @@ impl<'a> Table<'a> {
         &self,
         glyph_id: GlyphId,
         coordinates: &[NormalizedCoordinate],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         let set_data = self.data.get(self.vorg_mapping_offset?.to_usize()..)?;
         self.side_bearing_offset(glyph_id, coordinates, set_data)
     }
@@ -101,7 +103,7 @@ impl<'a> Table<'a> {
         glyph_id: GlyphId,
         coordinates: &[NormalizedCoordinate],
         set_data: &[u8],
-    ) -> Option<f32> {
+    ) -> Option<Float> {
         let (outer_idx, inner_idx) = DeltaSetIndexMap::new(set_data).map(glyph_id.0 as u32)?;
         self.variation_store
             .parse_delta(outer_idx, inner_idx, coordinates)

@@ -3,6 +3,9 @@
 
 use core::num::NonZeroU16;
 
+use spirix::ScalarF4E4;
+type Float = ScalarF4E4;
+
 use crate::parser::{LazyArray16, NumFrom, Stream, F2DOT14};
 use crate::{loca, GlyphId, OutlineBuilder, Rect, RectF, Transform};
 
@@ -33,7 +36,7 @@ impl<'a> Builder<'a> {
     }
 
     #[inline]
-    fn move_to(&mut self, mut x: f32, mut y: f32) {
+    fn move_to(&mut self, mut x: Float, mut y: Float) {
         if !self.is_default_ts {
             self.transform.apply_to(&mut x, &mut y);
         }
@@ -44,7 +47,7 @@ impl<'a> Builder<'a> {
     }
 
     #[inline]
-    fn line_to(&mut self, mut x: f32, mut y: f32) {
+    fn line_to(&mut self, mut x: Float, mut y: Float) {
         if !self.is_default_ts {
             self.transform.apply_to(&mut x, &mut y);
         }
@@ -55,7 +58,7 @@ impl<'a> Builder<'a> {
     }
 
     #[inline]
-    fn quad_to(&mut self, mut x1: f32, mut y1: f32, mut x: f32, mut y: f32) {
+    fn quad_to(&mut self, mut x1: Float, mut y1: Float, mut x: Float, mut y: Float) {
         if !self.is_default_ts {
             self.transform.apply_to(&mut x1, &mut y1);
             self.transform.apply_to(&mut x, &mut y);
@@ -72,7 +75,7 @@ impl<'a> Builder<'a> {
     // - https://developer.apple.com/fonts/TrueType-Reference-Manual/RM01/Chap1.html
     // - https://stackoverflow.com/a/20772557
     #[inline]
-    pub fn push_point(&mut self, x: f32, y: f32, on_curve_point: bool, last_point: bool) {
+    pub fn push_point(&mut self, x: Float, y: Float, on_curve_point: bool, last_point: bool) {
         let p = Point { x, y };
         if self.first_on_curve.is_none() {
             if on_curve_point {
@@ -80,7 +83,7 @@ impl<'a> Builder<'a> {
                 self.move_to(p.x, p.y);
             } else {
                 if let Some(offcurve) = self.first_off_curve {
-                    let mid = offcurve.lerp(p, 0.5);
+                    let mid = offcurve.lerp(p, Float::from(1) / Float::from(2));
                     self.first_on_curve = Some(mid);
                     self.last_off_curve = Some(p);
                     self.move_to(mid.x, mid.y);
@@ -96,7 +99,7 @@ impl<'a> Builder<'a> {
                 }
                 (Some(offcurve), false) => {
                     self.last_off_curve = Some(p);
-                    let mid = offcurve.lerp(p, 0.5);
+                    let mid = offcurve.lerp(p, Float::from(1) / Float::from(2));
                     self.quad_to(offcurve.x, offcurve.y, mid.x, mid.y);
                 }
                 (None, true) => {
@@ -117,7 +120,7 @@ impl<'a> Builder<'a> {
     fn finish_contour(&mut self) {
         if let (Some(offcurve1), Some(offcurve2)) = (self.first_off_curve, self.last_off_curve) {
             self.last_off_curve = None;
-            let mid = offcurve2.lerp(offcurve1, 0.5);
+            let mid = offcurve2.lerp(offcurve1, Float::from(1) / Float::from(2));
             self.quad_to(offcurve2.x, offcurve2.y, mid.x, mid.y);
         }
 
@@ -171,24 +174,24 @@ impl<'a> Iterator for CompositeGlyphIter<'a> {
 
         if flags.args_are_xy_values() {
             if flags.arg_1_and_2_are_words() {
-                ts.e = f32::from(self.stream.read::<i16>()?);
-                ts.f = f32::from(self.stream.read::<i16>()?);
+                ts.e = Float::from(self.stream.read::<i16>()?);
+                ts.f = Float::from(self.stream.read::<i16>()?);
             } else {
-                ts.e = f32::from(self.stream.read::<i8>()?);
-                ts.f = f32::from(self.stream.read::<i8>()?);
+                ts.e = Float::from(self.stream.read::<i8>()?);
+                ts.f = Float::from(self.stream.read::<i8>()?);
             }
         }
 
         if flags.we_have_a_two_by_two() {
-            ts.a = self.stream.read::<F2DOT14>()?.to_f32();
-            ts.b = self.stream.read::<F2DOT14>()?.to_f32();
-            ts.c = self.stream.read::<F2DOT14>()?.to_f32();
-            ts.d = self.stream.read::<F2DOT14>()?.to_f32();
+            ts.a = self.stream.read::<F2DOT14>()?.to_float();
+            ts.b = self.stream.read::<F2DOT14>()?.to_float();
+            ts.c = self.stream.read::<F2DOT14>()?.to_float();
+            ts.d = self.stream.read::<F2DOT14>()?.to_float();
         } else if flags.we_have_an_x_and_y_scale() {
-            ts.a = self.stream.read::<F2DOT14>()?.to_f32();
-            ts.d = self.stream.read::<F2DOT14>()?.to_f32();
+            ts.a = self.stream.read::<F2DOT14>()?.to_float();
+            ts.d = self.stream.read::<F2DOT14>()?.to_float();
         } else if flags.we_have_a_scale() {
-            ts.a = self.stream.read::<F2DOT14>()?.to_f32();
+            ts.a = self.stream.read::<F2DOT14>()?.to_float();
             ts.d = ts.a;
         }
 
@@ -382,13 +385,13 @@ impl<'a> CoordsIter<'a> {
 
 #[derive(Clone, Copy, Debug)]
 struct Point {
-    x: f32,
-    y: f32,
+    x: Float,
+    y: Float,
 }
 
 impl Point {
     #[inline]
-    fn lerp(self, other: Point, t: f32) -> Point {
+    fn lerp(self, other: Point, t: Float) -> Point {
         Point {
             x: self.x + t * (other.x - self.x),
             y: self.y + t * (other.y - self.y),
@@ -451,8 +454,8 @@ fn outline_impl(
         let number_of_contours = NonZeroU16::new(number_of_contours as u16)?;
         for point in parse_simple_outline(s.tail()?, number_of_contours)? {
             builder.push_point(
-                f32::from(point.x),
-                f32::from(point.y),
+                Float::from(point.x),
+                Float::from(point.y),
                 point.on_curve_point,
                 point.last_point,
             );

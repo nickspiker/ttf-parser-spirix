@@ -11,14 +11,14 @@ authors = [
 edition = "2021"
 description = "ttf-parser fork using Spirix (two's complement float) instead of IEEE-754 for deterministic cross-platform font parsing."
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/harfbuzz/ttf-parser"
+repository = "https://github.com/nickspiker/ttf-parser-spirix"
 
 [lib]
 name = "ttf_parser"
 path = "src/lib.rs"
 
 [dependencies]
-spirix = { version = "0.2", path = "../spirix" }
+spirix = { version = "0.3", path = "../spirix" }
 
 [features]
 default = ["std", "opentype-layout", "apple-layout", "variable-fonts", "glyph-names"]
